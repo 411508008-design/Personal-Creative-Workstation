@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>個人創作工作站</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <header id="appHeader" class="app-header">
+      <div class="brand">個人創作工作站</div>
+      <nav class="tabs" aria-label="工作區切換">
+        <button type="button" class="tab is-active" data-view="write">Writing</button>
+        <button type="button" class="tab" data-view="graph">Graph</button>
+      </nav>
+      <div class="header-right">
+        <span id="saveStatus" class="save-status" aria-live="polite">已儲存</span>
+      </div>
+    </header>
+
+    <!-- Writing 工作區 -->
+    <main id="writeView" class="workspace workspace-write">
+      <aside id="writeSidebar" class="sidebar">
+        <div class="sidehead">
+          <b>文件庫</b>
+          <div class="sidehead-actions">
+            <button type="button" id="btnAddFolder" title="新增根資料夾">＋資料夾</button>
+            <button type="button" id="btnAddDoc" class="primary" title="新增文件">＋文件</button>
+          </div>
+        </div>
+        <div class="search-wrap">
+          <input id="docSearch" type="text" placeholder="搜尋文件標題或內容…" autocomplete="off">
+          <button type="button" id="btnClearSearch" class="clear-search" title="清除搜尋" hidden>×</button>
+        </div>
+        <div id="folderTree" class="tree" role="tree" aria-label="文件與資料夾樹狀目錄"></div>
+      </aside>
+
+      <section id="editorPane" class="editor-pane">
+        <div id="writeEmpty" class="empty-state">
+          <h2>開始創作</h2>
+          <p>從左側建立或選擇一份文件。</p>
+          <button type="button" id="btnEmptyAddDoc" class="primary">新增文件</button>
+        </div>
+
+        <div id="editorBox" class="editor-box" hidden>
+          <div class="doc-card">
+            <div class="dochead">
+              <input id="docTitle" type="text" placeholder="未命名文件" autocomplete="off">
+              <div class="doc-actions">
+                <button type="button" id="btnFocusMode" title="切換專注寫作模式">專注模式</button>
+                <button type="button" id="btnMoveDoc">移動</button>
+                <button type="button" id="btnDeleteDoc" class="danger">刪除</button>
+              </div>
+            </div>
+
+            <div id="editorToolbar" class="toolbar" role="toolbar" aria-label="文字格式工具列">
+              <button type="button" data-cmd="bold" title="粗體 (Ctrl+B)"><b>B</b></button>
+              <button type="button" data-cmd="italic" title="斜體 (Ctrl+I)"><i>I</i></button>
+              <span class="sep" aria-hidden="true"></span>
+              <button type="button" data-block="p" title="一般內文">內文</button>
+              <button type="button" data-block="h1" title="標題 1">標題 1</button>
+              <button type="button" data-block="h2" title="標題 2">標題 2</button>
+              <span class="sep" aria-hidden="true"></span>
+              <button type="button" data-cmd="insertUnorderedList" title="項目清單">• 清單</button>
+              <button type="button" data-block="blockquote" title="引用段落">❝ 引用</button>
+              <span class="sep" aria-hidden="true"></span>
+              <button type="button" data-cmd="removeFormat" title="清除格式">清除格式</button>
+            </div>
+
+            <div id="editorScroll" class="editor-scroll">
+              <article id="docContent" class="doc-content" contenteditable="true" data-placeholder="開始寫作…"></article>
+            </div>
+
+            <footer class="doc-footer">
+              <span id="wordCount">0 字</span>
+              <span id="docModified"></span>
+            </footer>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Graph 工作區 -->
+    <main id="graphView" class="workspace workspace-graph" hidden>
+      <aside id="graphSidebar" class="sidebar">
+        <div class="sidehead">
+          <b>關聯圖</b>
+          <button type="button" id="btnAddGraph" class="primary">＋ 新增</button>
+        </div>
+        <div id="graphList" class="graph-list"></div>
+        <hr>
+        <div class="graph-tools">
+          <button type="button" id="btnAddIndNode" class="tool-btn">＋ 獨立節點</button>
+          <button type="button" id="btnAddDocNode" class="tool-btn">＋ 文件節點</button>
+          <button type="button" id="btnStartLink" class="tool-btn">⌁ 建立連線</button>
+        </div>
+        <p class="help-text">
+          拖曳空白處平移畫布，滾輪縮放。<br>
+          右鍵節點／連線／畫布可開啟選單（手機可長按）。<br>
+          雙擊文件節點可跳至對應文件。
+        </p>
+      </aside>
+
+      <section class="canvas-area">
+        <div id="graphEmpty" class="empty-state">
+          <h2>建立一張關聯圖</h2>
+          <p>把人物、事件、概念或文件自由排在畫布上。</p>
+          <button type="button" id="btnEmptyAddGraph" class="primary">新增關聯圖</button>
+        </div>
+
+        <div id="graphBox" class="graph-box" hidden>
+          <div class="graph-head">
+            <div class="graph-title-wrap">
+              <input id="graphTitle" type="text" placeholder="未命名關聯圖" autocomplete="off">
+              <span id="linkModeBanner" class="link-banner" hidden></span>
+            </div>
+            <div class="graph-head-actions">
+              <div class="zoom-controls" aria-label="畫布縮放控制">
+                <button type="button" id="btnZoomOut" title="縮小">－</button>
+                <button type="button" id="btnZoomReset" title="重設為 100%">100%</button>
+                <button type="button" id="btnZoomIn" title="放大">＋</button>
+                <button type="button" id="btnFitView" title="置中顯示全部節點">置中</button>
+              </div>
+              <button type="button" id="btnDeleteGraph" class="danger">刪除此圖</button>
+            </div>
+          </div>
+
+          <div id="viewport" class="viewport">
+            <div id="world" class="world">
+              <svg id="edgesLayer" class="edges-layer">
+                <defs id="edgeDefs"></defs>
+                <g id="edgesGroup"></g>
+              </svg>
+              <div id="nodesLayer" class="nodes-layer"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside id="inspector" class="inspector" hidden>
+        <div class="sidehead">
+          <b id="inspectorTitle">節點資訊</b>
+          <button type="button" id="btnCloseInspector" title="關閉面板">×</button>
+        </div>
+
+        <div id="nodeInspectorFields">
+          <div id="nodeTypeBadge" class="badge"></div>
+          <label class="field-label">
+            名稱
+            <input id="inspNodeName" type="text" autocomplete="off">
+          </label>
+          <label class="field-label">
+            顏色
+            <div class="color-row">
+              <input id="inspNodeColor" type="color" value="#3867d6">
+              <div id="inspColorSwatches" class="swatches"></div>
+            </div>
+          </label>
+          <label class="field-label">
+            說明
+            <textarea id="inspNodeNote" rows="4" placeholder="補充說明…"></textarea>
+          </label>
+          <div class="inspector-actions">
+            <button type="button" id="btnOpenLinkedDoc" class="primary" hidden>開啟關聯文件</button>
+            <button type="button" id="btnInspStartLink" class="tool-btn">從此節點建立連線</button>
+            <button type="button" id="btnDeleteNode" class="danger">刪除節點</button>
+          </div>
+        </div>
+
+        <div id="edgeInspectorFields" hidden>
+          <div id="edgePairInfo" class="badge"></div>
+          <label class="field-label">
+            關係名稱
+            <input id="inspEdgeLabel" type="text" placeholder="例如：師徒、敵對、引用" autocomplete="off">
+          </label>
+          <label class="field-label">
+            箭頭方向
+            <select id="inspEdgeDir">
+              <option value="none">無箭頭 (—)</option>
+              <option value="forward">單向箭頭 (→)</option>
+              <option value="both">雙向箭頭 (↔)</option>
+            </select>
+          </label>
+          <label class="field-label">
+            線條樣式
+            <select id="inspEdgeStyle">
+              <option value="solid">實線</option>
+              <option value="dashed">虛線</option>
+              <option value="dotted">點線</option>
+            </select>
+          </label>
+          <label class="field-label">
+            顏色
+            <div class="color-row">
+              <input id="inspEdgeColor" type="color" value="#667085">
+              <div id="inspEdgeSwatches" class="swatches"></div>
+            </div>
+          </label>
+          <div class="inspector-actions">
+            <button type="button" id="btnSwapEdgeDir" class="tool-btn">反轉箭頭方向</button>
+            <button type="button" id="btnDeleteEdge" class="danger">刪除連線</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 右鍵／長按選單 -->
+  <div id="contextMenu" class="context-menu" role="menu" hidden></div>
+
+  <!-- 通用對話框 -->
+  <dialog id="appDialog" class="app-dialog">
+    <form id="dialogForm" novalidate>
+      <div class="sidehead">
+        <h2 id="dialogTitle"></h2>
+        <button type="button" id="dialogClose" class="icon-btn" aria-label="關閉">×</button>
+      </div>
+      <div id="dialogFields" class="dialog-fields"></div>
+      <p id="dialogError" class="dialog-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="dialogCancel">取消</button>
+        <button type="submit" id="dialogConfirm" class="primary">確認</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="storage.js"></script>
+  <script src="writing.js"></script>
+  <script src="graph.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
