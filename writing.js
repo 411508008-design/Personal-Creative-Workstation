@@ -24,6 +24,31 @@
     els.btnFocusMode = document.getElementById('btnFocusMode');
     els.btnMoveDoc = document.getElementById('btnMoveDoc');
     els.btnDeleteDoc = document.getElementById('btnDeleteDoc');
+    els.remoteDocBanner = document.getElementById('remoteDocBanner');
+    els.btnApplyRemoteDoc = document.getElementById('btnApplyRemoteDoc');
+    els.btnDismissRemoteDoc = document.getElementById('btnDismissRemoteDoc');
+  }
+
+  let pendingRemoteDocUpdate = null;
+
+  function isEditorFocused() {
+    const active = document.activeElement;
+    if (!active) return false;
+    return active === els.docTitle || active === els.docContent || els.docContent.contains(active);
+  }
+
+  function showRemoteDocBanner(remoteDoc) {
+    pendingRemoteDocUpdate = remoteDoc;
+    if (els.remoteDocBanner) {
+      els.remoteDocBanner.hidden = false;
+    }
+  }
+
+  function hideRemoteDocBanner() {
+    pendingRemoteDocUpdate = null;
+    if (els.remoteDocBanner) {
+      els.remoteDocBanner.hidden = true;
+    }
   }
 
   function getActiveDoc() {
@@ -353,25 +378,34 @@
     return row;
   }
 
-  function renderEditor() {
+  function renderEditor(options) {
+    const preserve = Boolean(options && options.preserveActiveEditor);
     const doc = getActiveDoc();
     els.writeEmpty.hidden = Boolean(doc);
     els.editorBox.hidden = !doc;
 
     if (!doc) {
+      hideRemoteDocBanner();
       if (document.body.classList.contains('focus-mode')) {
         toggleFocusMode(false);
       }
       return;
     }
 
+    if (preserve && isEditorFocused()) {
+      return;
+    }
+
+    hideRemoteDocBanner();
     if (els.docTitle.value !== doc.title) {
       els.docTitle.value = doc.title || '';
     }
     if (els.docContent.innerHTML !== (doc.contentHtml || '')) {
       els.docContent.innerHTML = doc.contentHtml || '';
     }
-    els.editorScroll.scrollTop = 0;
+    if (!preserve) {
+      els.editorScroll.scrollTop = 0;
+    }
     updateWordCountAndTime(doc);
     updateToolbarStates();
   }
@@ -739,6 +773,42 @@
       const doc = getActiveDoc();
       if (doc) promptDeleteDoc(doc);
     });
+
+    if (els.btnApplyRemoteDoc) {
+      els.btnApplyRemoteDoc.addEventListener('click', () => {
+        if (!pendingRemoteDocUpdate) return;
+        const target = PCW.state.documents.find((d) => d.id === pendingRemoteDocUpdate.id);
+        if (target) {
+          target.title = pendingRemoteDocUpdate.title;
+          target.contentHtml = pendingRemoteDocUpdate.contentHtml;
+          target.folderId = pendingRemoteDocUpdate.folderId;
+          target.updatedAt = pendingRemoteDocUpdate.updatedAt;
+          PCW.writeCurrentToLocalStorage();
+        }
+        hideRemoteDocBanner();
+        renderTree();
+        renderEditor();
+      });
+    }
+
+    if (els.btnDismissRemoteDoc) {
+      els.btnDismissRemoteDoc.addEventListener('click', () => {
+        hideRemoteDocBanner();
+      });
+    }
+  }
+
+  function resetTransientState() {
+    hideRemoteDocBanner();
+    if (els.docSearch) els.docSearch.value = '';
+    if (els.btnClearSearch) els.btnClearSearch.hidden = true;
+    if (els.docTitle) els.docTitle.value = '';
+    if (els.docContent) els.docContent.innerHTML = '';
+    if (els.wordCount) els.wordCount.textContent = '0 字';
+    if (els.docModified) els.docModified.textContent = '';
+    if (document.body.classList.contains('focus-mode')) {
+      toggleFocusMode(false);
+    }
   }
 
   function init() {
@@ -750,13 +820,21 @@
 
   PCW.writing = {
     init,
-    refresh() {
+    refresh(options) {
       renderTree();
-      renderEditor();
+      renderEditor(options);
     },
     openDocument(docId) {
       selectDocument(docId);
     },
+    isEditingDocument(docId) {
+      const active = getActiveDoc();
+      return Boolean(active && active.id === docId && isEditorFocused());
+    },
+    notifyRemoteDocConflict(remoteDoc) {
+      showRemoteDocBanner(remoteDoc);
+    },
+    resetTransientState,
     toggleFocusMode,
   };
 })(window);

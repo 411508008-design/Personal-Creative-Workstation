@@ -36,6 +36,7 @@
     els.btnDeleteGraph = document.getElementById('btnDeleteGraph');
     els.btnAddIndNode = document.getElementById('btnAddIndNode');
     els.btnAddDocNode = document.getElementById('btnAddDocNode');
+    els.btnAddExistingNode = document.getElementById('btnAddExistingNode');
     els.btnStartLink = document.getElementById('btnStartLink');
     els.btnZoomOut = document.getElementById('btnZoomOut');
     els.btnZoomReset = document.getElementById('btnZoomReset');
@@ -54,6 +55,7 @@
     els.inspNodeNote = document.getElementById('inspNodeNote');
     els.btnOpenLinkedDoc = document.getElementById('btnOpenLinkedDoc');
     els.btnInspStartLink = document.getElementById('btnInspStartLink');
+    els.btnRemoveNodeFromGraph = document.getElementById('btnRemoveNodeFromGraph');
     els.btnDeleteNode = document.getElementById('btnDeleteNode');
 
     els.edgeInspectorFields = document.getElementById('edgeInspectorFields');
@@ -72,8 +74,33 @@
     return PCW.state.graphs.find((g) => g.id === id) || null;
   }
 
+  function getGraphNodeRecord(graphId, nodeId) {
+    return PCW.state.graphNodes.find((gn) => gn.graphId === graphId && gn.nodeId === nodeId) || null;
+  }
+
   function getGraphNodes(graphId) {
-    return PCW.state.nodes.filter((n) => n.graphId === graphId);
+    const nodeMap = new Map(PCW.state.nodes.map((n) => [n.id, n]));
+    const result = [];
+    PCW.state.graphNodes.forEach((gn) => {
+      if (gn.graphId !== graphId) return;
+      const node = nodeMap.get(gn.nodeId);
+      if (!node) return;
+      result.push({
+        id: node.id,
+        graphNodeId: gn.id,
+        graphId: gn.graphId,
+        type: node.type,
+        documentId: node.documentId,
+        name: node.name,
+        note: node.note,
+        color: node.color,
+        x: gn.x,
+        y: gn.y,
+        nodeRef: node,
+        graphNodeRef: gn,
+      });
+    });
+    return result;
   }
 
   function getGraphEdges(graphId) {
@@ -114,10 +141,12 @@
 
   function clearLinkMode() {
     linkSourceNodeId = null;
-    els.viewport.classList.remove('is-linking');
-    els.btnStartLink.classList.remove('is-active');
-    els.linkModeBanner.hidden = true;
-    els.linkModeBanner.textContent = '';
+    if (els.viewport) els.viewport.classList.remove('is-linking');
+    if (els.btnStartLink) els.btnStartLink.classList.remove('is-active');
+    if (els.linkModeBanner) {
+      els.linkModeBanner.hidden = true;
+      els.linkModeBanner.textContent = '';
+    }
     nodeDomMap.forEach((el) => el.classList.remove('is-link-source'));
   }
 
@@ -171,7 +200,8 @@
     }
 
     if (selection.type === 'node') {
-      const node = PCW.state.nodes.find((n) => n.id === selection.id && n.graphId === graph.id);
+      const gn = getGraphNodeRecord(graph.id, selection.id);
+      const node = gn ? PCW.state.nodes.find((n) => n.id === selection.id) : null;
       if (!node) {
         els.inspector.hidden = true;
         return;
@@ -181,14 +211,17 @@
       els.nodeInspectorFields.hidden = false;
       els.edgeInspectorFields.hidden = true;
 
+      const sharedCount = PCW.state.graphNodes.filter((item) => item.nodeId === node.id).length;
+      const sharedText = sharedCount > 1 ? ` · 共用於 ${sharedCount} 張圖` : '';
+
       if (node.type === 'document') {
         const linkedDoc = PCW.state.documents.find((d) => d.id === node.documentId);
         els.nodeTypeBadge.textContent = linkedDoc
-          ? `文件節點 · ${linkedDoc.title || '未命名文件'}`
-          : '文件節點 · （原文件已刪除）';
+          ? `文件節點 · ${linkedDoc.title || '未命名文件'}${sharedText}`
+          : `文件節點 · （原文件已刪除）${sharedText}`;
         els.btnOpenLinkedDoc.hidden = !linkedDoc;
       } else {
-        els.nodeTypeBadge.textContent = '獨立節點';
+        els.nodeTypeBadge.textContent = `獨立節點${sharedText}`;
         els.btnOpenLinkedDoc.hidden = true;
       }
 
@@ -434,11 +467,13 @@
     });
   }
 
-  function updateSingleNodeDom(node) {
+  function updateSingleNodeDom(node, graphNode) {
     const el = nodeDomMap.get(node.id);
     if (!el) return;
-    el.style.left = `${node.x}px`;
-    el.style.top = `${node.y}px`;
+    if (graphNode) {
+      el.style.left = `${graphNode.x}px`;
+      el.style.top = `${graphNode.y}px`;
+    }
     el.style.borderColor = node.color || '#3867d6';
 
     const titleEl = el.querySelector('.node-title');
@@ -458,20 +493,20 @@
     }
   }
 
-  function createNodeElement(node) {
+  function createNodeElement(placedNode) {
     const el = document.createElement('div');
     el.className = 'graph-node';
-    if (selection.type === 'node' && selection.id === node.id) el.classList.add('is-selected');
-    if (linkSourceNodeId === node.id) el.classList.add('is-link-source');
-    el.dataset.nodeId = node.id;
-    el.style.left = `${node.x}px`;
-    el.style.top = `${node.y}px`;
-    el.style.borderColor = node.color || '#3867d6';
+    if (selection.type === 'node' && selection.id === placedNode.id) el.classList.add('is-selected');
+    if (linkSourceNodeId === placedNode.id) el.classList.add('is-link-source');
+    el.dataset.nodeId = placedNode.id;
+    el.style.left = `${placedNode.x}px`;
+    el.style.top = `${placedNode.y}px`;
+    el.style.borderColor = placedNode.color || '#3867d6';
 
     const kind = document.createElement('div');
-    kind.className = `node-kind ${node.type === 'document' ? 'node-kind-doc' : ''}`;
-    if (node.type === 'document') {
-      const linkedDoc = PCW.state.documents.find((d) => d.id === node.documentId);
+    kind.className = `node-kind ${placedNode.type === 'document' ? 'node-kind-doc' : ''}`;
+    if (placedNode.type === 'document') {
+      const linkedDoc = PCW.state.documents.find((d) => d.id === placedNode.documentId);
       kind.innerHTML = `<span>▤ 文件節點</span><span>${linkedDoc ? '雙擊開啟' : '文件已刪除'}</span>`;
     } else {
       kind.innerHTML = '<span>◇ 獨立節點</span>';
@@ -479,18 +514,18 @@
 
     const titleEl = document.createElement('b');
     titleEl.className = 'node-title';
-    titleEl.textContent = node.name || '未命名節點';
+    titleEl.textContent = placedNode.name || '未命名節點';
 
     el.append(kind, titleEl);
 
-    if ((node.note || '').trim()) {
+    if ((placedNode.note || '').trim()) {
       const noteEl = document.createElement('div');
       noteEl.className = 'node-note-preview';
-      noteEl.textContent = node.note.trim();
+      noteEl.textContent = placedNode.note.trim();
       el.appendChild(noteEl);
     }
 
-    bindNodeEvents(el, node.id);
+    bindNodeEvents(el, placedNode.id);
     return el;
   }
 
@@ -570,39 +605,40 @@
       if (e.button === 2) return;
 
       const graph = getActiveGraph();
-      const node = PCW.state.nodes.find((n) => n.id === nodeId);
-      if (!graph || !node) return;
+      const gn = graph ? getGraphNodeRecord(graph.id, nodeId) : null;
+      if (!graph || !gn) return;
 
       if (els.viewport.classList.contains('is-linking')) {
         if (!linkSourceNodeId) {
-          enterLinkMode(node.id);
-        } else if (linkSourceNodeId === node.id) {
+          enterLinkMode(nodeId);
+        } else if (linkSourceNodeId === nodeId) {
           clearLinkMode();
         } else {
           const fromId = linkSourceNodeId;
-          const toId = node.id;
+          const toId = nodeId;
           clearLinkMode();
           promptCreateEdge(fromId, toId);
         }
         return;
       }
 
-      setSelection('node', node.id);
+      setSelection('node', nodeId);
 
       if (e.pointerType === 'touch') {
         scheduleLongPress(e.clientX, e.clientY, (cx, cy) => {
           el.classList.remove('is-dragging');
-          openNodeMenu(node.id, cx, cy);
+          openNodeMenu(nodeId, cx, cy);
         });
       }
 
       activeDrag = {
-        nodeId: node.id,
+        nodeId,
+        graphId: graph.id,
         pointerId: e.pointerId,
         startClientX: e.clientX,
         startClientY: e.clientY,
-        startX: node.x,
-        startY: node.y,
+        startX: gn.x,
+        startY: gn.y,
         moved: false,
       };
       try {
@@ -621,14 +657,16 @@
       el.classList.add('is-dragging');
 
       const graph = getActiveGraph();
-      const node = PCW.state.nodes.find((n) => n.id === nodeId);
-      if (!graph || !node) return;
+      if (!graph || graph.id !== activeDrag.graphId) return;
+      const gn = getGraphNodeRecord(graph.id, nodeId);
+      if (!gn) return;
 
-      node.x = Math.round(activeDrag.startX + dxScreen / graph.zoom);
-      node.y = Math.round(activeDrag.startY + dyScreen / graph.zoom);
-      el.style.left = `${node.x}px`;
-      el.style.top = `${node.y}px`;
-      updateEdgesForNode(graph, node.id);
+      gn.x = Math.round(activeDrag.startX + dxScreen / graph.zoom);
+      gn.y = Math.round(activeDrag.startY + dyScreen / graph.zoom);
+      gn.updatedAt = Date.now();
+      el.style.left = `${gn.x}px`;
+      el.style.top = `${gn.y}px`;
+      updateEdgesForNode(graph, nodeId);
     });
 
     const finishDrag = (e) => {
@@ -641,7 +679,7 @@
         if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       } catch (_) {}
       if (didMove) {
-        PCW.saveStateNow();
+        PCW.saveStateNow({ reason: 'graphNodeMove' });
       }
     };
 
@@ -730,9 +768,9 @@
       els.edgesGroup.appendChild(dom.group);
     });
 
-    nodes.forEach((node) => {
-      const el = createNodeElement(node);
-      nodeDomMap.set(node.id, el);
+    nodes.forEach((placedNode) => {
+      const el = createNodeElement(placedNode);
+      nodeDomMap.set(placedNode.id, el);
       els.nodesLayer.appendChild(el);
     });
 
@@ -744,6 +782,7 @@
     const graph = PCW.state.graphs.find((g) => g.id === graphId);
     if (!graph) return;
     PCW.state.ui.activeGraphId = graph.id;
+    PCW.state.ui.updatedAt = Date.now();
     clearLinkMode();
     setSelection(null, null);
     PCW.saveStateSilent();
@@ -759,15 +798,18 @@
       ],
       confirmText: '建立',
       onConfirm: (values) => {
+        const now = Date.now();
         const graph = {
           id: PCW.uid('graph'),
           title: values.title.trim(),
           panX: 0,
           panY: 0,
           zoom: 1,
+          updatedAt: now,
         };
         PCW.state.graphs.push(graph);
         PCW.state.ui.activeGraphId = graph.id;
+        PCW.state.ui.updatedAt = now;
         PCW.saveStateNow();
         renderGraphList();
         renderGraphCanvas();
@@ -780,14 +822,15 @@
     if (!graph) return;
     PCW.openDialog({
       title: '刪除關聯圖',
-      message: `確定要刪除「${graph.title || '未命名關聯圖'}」嗎？圖上的所有節點與連線都會一併刪除（不會影響 Writing 中的文件）。`,
+      message: `確定要刪除「${graph.title || '未命名關聯圖'}」嗎？此圖上的節點擺放與連線會一併移除（共用節點本體與 Writing 文件不會被刪除）。`,
       confirmText: '刪除',
       danger: true,
       onConfirm: () => {
         PCW.state.graphs = PCW.state.graphs.filter((g) => g.id !== graph.id);
-        PCW.state.nodes = PCW.state.nodes.filter((n) => n.graphId !== graph.id);
+        PCW.state.graphNodes = PCW.state.graphNodes.filter((gn) => gn.graphId !== graph.id);
         PCW.state.edges = PCW.state.edges.filter((e) => e.graphId !== graph.id);
         PCW.state.ui.activeGraphId = PCW.state.graphs[0]?.id || null;
+        PCW.state.ui.updatedAt = Date.now();
         clearLinkMode();
         setSelection(null, null);
         PCW.saveStateNow();
@@ -834,21 +877,75 @@
         ],
         confirmText: '新增',
         onConfirm: (values) => {
+          const now = Date.now();
           const node = {
             id: PCW.uid('node'),
-            graphId: graph.id,
             type: 'independent',
             documentId: null,
             name: values.name.trim(),
             note: (values.note || '').trim(),
             color: values.color || '#3867d6',
+            updatedAt: now,
+          };
+          const graphNode = {
+            id: `${graph.id}__${node.id}`,
+            graphId: graph.id,
+            nodeId: node.id,
             x,
             y,
+            updatedAt: now,
           };
           PCW.state.nodes.push(node);
+          PCW.state.graphNodes.push(graphNode);
           PCW.saveStateNow();
           renderGraphCanvas();
           setSelection('node', node.id);
+        },
+      });
+      return;
+    }
+
+    if (type === 'existing') {
+      const placedIds = new Set(
+        PCW.state.graphNodes.filter((gn) => gn.graphId === graph.id).map((gn) => gn.nodeId)
+      );
+      const available = PCW.state.nodes.filter((n) => !placedIds.has(n.id));
+      if (available.length === 0) {
+        PCW.openDialog({
+          title: '沒有可加入的既有節點',
+          message: '目前沒有尚未放置於此圖的其他節點。您可以先在其他圖建立節點，或在此新增新節點。',
+          confirmText: '知道了',
+          hideCancel: true,
+        });
+        return;
+      }
+
+      const options = available.map((n) => ({
+        value: n.id,
+        label: `${n.type === 'document' ? '▤ ' : '◇ '}${n.name || '未命名節點'}`,
+      }));
+
+      PCW.openDialog({
+        title: '加入既有節點到此圖',
+        fields: [
+          { name: 'nodeId', label: '選擇既有節點（將保留原本名稱、顏色與說明，並在此圖獨立排列位置）', type: 'select', value: options[0].value, options },
+        ],
+        confirmText: '加入畫布',
+        onConfirm: (values) => {
+          const target = PCW.state.nodes.find((n) => n.id === values.nodeId);
+          if (!target) return;
+          const graphNode = {
+            id: `${graph.id}__${target.id}`,
+            graphId: graph.id,
+            nodeId: target.id,
+            x,
+            y,
+            updatedAt: Date.now(),
+          };
+          PCW.state.graphNodes.push(graphNode);
+          PCW.saveStateNow();
+          renderGraphCanvas();
+          setSelection('node', target.id);
         },
       });
       return;
@@ -879,18 +976,26 @@
       onConfirm: (values) => {
         const doc = PCW.state.documents.find((d) => d.id === values.documentId);
         if (!doc) return;
+        const now = Date.now();
         const node = {
           id: PCW.uid('node'),
-          graphId: graph.id,
           type: 'document',
           documentId: doc.id,
           name: doc.title || '未命名文件',
           note: '',
           color: values.color || '#7c5cbf',
+          updatedAt: now,
+        };
+        const graphNode = {
+          id: `${graph.id}__${node.id}`,
+          graphId: graph.id,
+          nodeId: node.id,
           x,
           y,
+          updatedAt: now,
         };
         PCW.state.nodes.push(node);
+        PCW.state.graphNodes.push(graphNode);
         PCW.saveStateNow();
         renderGraphCanvas();
         setSelection('node', node.id);
@@ -944,6 +1049,7 @@
           direction: values.direction || 'forward',
           style: values.style || 'solid',
           color: values.color || '#667085',
+          updatedAt: Date.now(),
         };
         PCW.state.edges.push(edge);
         PCW.saveStateNow();
@@ -990,6 +1096,7 @@
         edge.direction = values.direction || 'none';
         edge.style = values.style || 'solid';
         edge.color = values.color || '#667085';
+        edge.updatedAt = Date.now();
         PCW.saveStateNow();
         updateAllEdgesGeometry(getActiveGraph());
         renderInspector();
@@ -997,9 +1104,15 @@
     });
   }
 
-  function deleteNodeById(nodeId) {
-    PCW.state.nodes = PCW.state.nodes.filter((n) => n.id !== nodeId);
-    PCW.state.edges = PCW.state.edges.filter((e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId);
+  function removeNodeFromCurrentGraph(nodeId) {
+    const graph = getActiveGraph();
+    if (!graph) return;
+    PCW.state.graphNodes = PCW.state.graphNodes.filter(
+      (gn) => !(gn.graphId === graph.id && gn.nodeId === nodeId)
+    );
+    PCW.state.edges = PCW.state.edges.filter(
+      (e) => !(e.graphId === graph.id && (e.fromNodeId === nodeId || e.toNodeId === nodeId))
+    );
     if (selection.type === 'node' && selection.id === nodeId) {
       setSelection(null, null);
     }
@@ -1008,6 +1121,37 @@
     }
     PCW.saveStateNow();
     renderGraphCanvas();
+  }
+
+  function deleteNodePermanently(nodeId) {
+    const node = PCW.state.nodes.find((n) => n.id === nodeId);
+    if (!node) return;
+    const placedCount = PCW.state.graphNodes.filter((gn) => gn.nodeId === nodeId).length;
+    const executeDelete = () => {
+      PCW.state.nodes = PCW.state.nodes.filter((n) => n.id !== nodeId);
+      PCW.state.graphNodes = PCW.state.graphNodes.filter((gn) => gn.nodeId !== nodeId);
+      PCW.state.edges = PCW.state.edges.filter((e) => e.fromNodeId !== nodeId && e.toNodeId !== nodeId);
+      if (selection.type === 'node' && selection.id === nodeId) {
+        setSelection(null, null);
+      }
+      if (linkSourceNodeId === nodeId) {
+        clearLinkMode();
+      }
+      PCW.saveStateNow();
+      renderGraphCanvas();
+    };
+
+    if (placedCount > 1) {
+      PCW.openDialog({
+        title: '永久刪除共用節點',
+        message: `節點「${node.name}」目前同時出現在 ${placedCount} 張關聯圖中。確定要永久刪除嗎？這將從所有關聯圖移除該節點與其連線。`,
+        confirmText: '永久刪除',
+        danger: true,
+        onConfirm: executeDelete,
+      });
+    } else {
+      executeDelete();
+    }
   }
 
   function deleteEdgeById(edgeId) {
@@ -1031,7 +1175,8 @@
       items.push({ label: '開啟關聯文件', onClick: () => openLinkedDocument(node) });
     }
     items.push({ divider: true });
-    items.push({ label: '刪除節點', danger: true, onClick: () => deleteNodeById(node.id) });
+    items.push({ label: '從此圖移除', onClick: () => removeNodeFromCurrentGraph(node.id) });
+    items.push({ label: '永久刪除節點', danger: true, onClick: () => deleteNodePermanently(node.id) });
 
     PCW.openContextMenu(clientX, clientY, items);
   }
@@ -1047,6 +1192,7 @@
           const prev = edge.fromNodeId;
           edge.fromNodeId = edge.toNodeId;
           edge.toNodeId = prev;
+          edge.updatedAt = Date.now();
           PCW.saveStateNow();
           updateAllEdgesGeometry(getActiveGraph());
           renderInspector();
@@ -1064,6 +1210,7 @@
     PCW.openContextMenu(clientX, clientY, [
       { label: '在此新增獨立節點', onClick: () => addNodeAt('independent', worldPos) },
       { label: '在此新增文件節點', onClick: () => addNodeAt('document', worldPos) },
+      { label: '在此加入既有節點…', onClick: () => addNodeAt('existing', worldPos) },
       { divider: true },
       { label: '重設視角 (100%)', onClick: () => resetView(graph) },
       { label: '置中顯示全部節點', onClick: () => fitView(graph) },
@@ -1082,6 +1229,7 @@
     graph.zoom = clamped;
     graph.panX = px - worldX * clamped;
     graph.panY = py - worldY * clamped;
+    graph.updatedAt = Date.now();
 
     applyWorldTransform(graph);
     PCW.scheduleSave(300);
@@ -1091,6 +1239,7 @@
     graph.panX = 0;
     graph.panY = 0;
     graph.zoom = 1;
+    graph.updatedAt = Date.now();
     applyWorldTransform(graph);
     PCW.saveStateNow();
   }
@@ -1129,6 +1278,7 @@
     graph.zoom = zoom;
     graph.panX = rect.width / 2 - centerX * zoom;
     graph.panY = rect.height / 2 - centerY * zoom;
+    graph.updatedAt = Date.now();
 
     applyWorldTransform(graph);
     PCW.saveStateNow();
@@ -1156,12 +1306,16 @@
       const graph = getActiveGraph();
       if (!graph) return;
       graph.title = els.graphTitle.value;
+      graph.updatedAt = Date.now();
       renderGraphList();
       PCW.scheduleSave(250);
     });
 
     els.btnAddIndNode.addEventListener('click', () => addNodeAt('independent', null));
     els.btnAddDocNode.addEventListener('click', () => addNodeAt('document', null));
+    if (els.btnAddExistingNode) {
+      els.btnAddExistingNode.addEventListener('click', () => addNodeAt('existing', null));
+    }
     els.btnStartLink.addEventListener('click', () => {
       if (els.viewport.classList.contains('is-linking')) {
         clearLinkMode();
@@ -1187,7 +1341,6 @@
       if (graph) fitView(graph);
     });
 
-    // Viewport pan & zoom
     els.viewport.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       if (e.target.closest('.graph-node, .edge-hit, .edge-label-bg')) return;
@@ -1232,6 +1385,7 @@
 
       graph.panX = activePan.startPanX + dx;
       graph.panY = activePan.startPanY + dy;
+      graph.updatedAt = Date.now();
       applyWorldTransform(graph);
     });
 
@@ -1272,16 +1426,17 @@
       openCanvasMenu(e.clientX, e.clientY);
     });
 
-    // Inspector events
     els.btnCloseInspector.addEventListener('click', () => setSelection(null, null));
 
     renderSwatches(els.inspColorSwatches, NODE_SWATCHES, (color) => {
       if (selection.type !== 'node') return;
       const node = PCW.state.nodes.find((n) => n.id === selection.id);
-      if (!node) return;
+      const graph = getActiveGraph();
+      if (!node || !graph) return;
       node.color = color;
+      node.updatedAt = Date.now();
       els.inspNodeColor.value = color;
-      updateSingleNodeDom(node);
+      updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
       PCW.saveStateNow();
     });
 
@@ -1290,6 +1445,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.color = color;
+      edge.updatedAt = Date.now();
       els.inspEdgeColor.value = color;
       updateAllEdgesGeometry(getActiveGraph());
       PCW.saveStateNow();
@@ -1298,29 +1454,35 @@
     els.inspNodeName.addEventListener('input', () => {
       if (selection.type !== 'node') return;
       const node = PCW.state.nodes.find((n) => n.id === selection.id);
-      if (!node) return;
+      const graph = getActiveGraph();
+      if (!node || !graph) return;
       node.name = els.inspNodeName.value;
-      updateSingleNodeDom(node);
-      updateEdgesForNode(getActiveGraph(), node.id);
+      node.updatedAt = Date.now();
+      updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
+      updateEdgesForNode(graph, node.id);
       PCW.scheduleSave(250);
     });
 
     els.inspNodeColor.addEventListener('input', () => {
       if (selection.type !== 'node') return;
       const node = PCW.state.nodes.find((n) => n.id === selection.id);
-      if (!node) return;
+      const graph = getActiveGraph();
+      if (!node || !graph) return;
       node.color = els.inspNodeColor.value;
-      updateSingleNodeDom(node);
+      node.updatedAt = Date.now();
+      updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
       PCW.scheduleSave(250);
     });
 
     els.inspNodeNote.addEventListener('input', () => {
       if (selection.type !== 'node') return;
       const node = PCW.state.nodes.find((n) => n.id === selection.id);
-      if (!node) return;
+      const graph = getActiveGraph();
+      if (!node || !graph) return;
       node.note = els.inspNodeNote.value;
-      updateSingleNodeDom(node);
-      updateEdgesForNode(getActiveGraph(), node.id);
+      node.updatedAt = Date.now();
+      updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
+      updateEdgesForNode(graph, node.id);
       PCW.scheduleSave(250);
     });
 
@@ -1335,9 +1497,16 @@
       enterLinkMode(selection.id);
     });
 
+    if (els.btnRemoveNodeFromGraph) {
+      els.btnRemoveNodeFromGraph.addEventListener('click', () => {
+        if (selection.type !== 'node') return;
+        removeNodeFromCurrentGraph(selection.id);
+      });
+    }
+
     els.btnDeleteNode.addEventListener('click', () => {
       if (selection.type !== 'node') return;
-      deleteNodeById(selection.id);
+      deleteNodePermanently(selection.id);
     });
 
     els.inspEdgeLabel.addEventListener('input', () => {
@@ -1345,6 +1514,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.label = els.inspEdgeLabel.value;
+      edge.updatedAt = Date.now();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.scheduleSave(250);
     });
@@ -1354,6 +1524,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.direction = els.inspEdgeDir.value;
+      edge.updatedAt = Date.now();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.saveStateNow();
     });
@@ -1363,6 +1534,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.style = els.inspEdgeStyle.value;
+      edge.updatedAt = Date.now();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.saveStateNow();
     });
@@ -1372,6 +1544,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.color = els.inspEdgeColor.value;
+      edge.updatedAt = Date.now();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.scheduleSave(250);
     });
@@ -1383,6 +1556,7 @@
       const prev = edge.fromNodeId;
       edge.fromNodeId = edge.toNodeId;
       edge.toNodeId = prev;
+      edge.updatedAt = Date.now();
       updateAllEdgesGeometry(getActiveGraph());
       renderInspector();
       PCW.saveStateNow();
@@ -1392,6 +1566,17 @@
       if (selection.type !== 'edge') return;
       deleteEdgeById(selection.id);
     });
+  }
+
+  function resetTransientState() {
+    cancelLongPress();
+    activeDrag = null;
+    activePan = null;
+    clearLinkMode();
+    setSelection(null, null);
+    if (els.graphTitle) els.graphTitle.value = '';
+    if (els.nodesLayer) els.nodesLayer.innerHTML = '';
+    if (els.edgesGroup) els.edgesGroup.innerHTML = '';
   }
 
   function init() {
@@ -1407,6 +1592,7 @@
       renderGraphList();
       renderGraphCanvas();
     },
+    resetTransientState,
     clearLinkMode,
     isLinking() {
       return els.viewport && els.viewport.classList.contains('is-linking');

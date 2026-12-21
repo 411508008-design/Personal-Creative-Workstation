@@ -5,6 +5,8 @@
 
   const els = {};
   let activeDialogConfirm = null;
+  let activeDialogCancel = null;
+  let activeDialogExtra = null;
   let activeDialogFields = [];
 
   function cacheElements() {
@@ -19,6 +21,7 @@
     els.dialogTitle = document.getElementById('dialogTitle');
     els.dialogFields = document.getElementById('dialogFields');
     els.dialogError = document.getElementById('dialogError');
+    els.dialogActions = els.dialogForm.querySelector('.dialog-actions');
     els.dialogClose = document.getElementById('dialogClose');
     els.dialogCancel = document.getElementById('dialogCancel');
     els.dialogConfirm = document.getElementById('dialogConfirm');
@@ -27,6 +30,7 @@
   function switchView(viewName) {
     const target = viewName === 'graph' ? 'graph' : 'write';
     PCW.state.ui.activeView = target;
+    PCW.state.ui.updatedAt = Date.now();
 
     els.writeView.hidden = target !== 'write';
     els.graphView.hidden = target !== 'graph';
@@ -84,18 +88,29 @@
     els.contextMenu.style.top = `${Math.min(Math.max(8, clientY), maxY)}px`;
   }
 
-  function closeDialog() {
+  function removeExtraDialogBtn() {
+    const existing = els.dialogActions && els.dialogActions.querySelector('.dialog-extra-btn');
+    if (existing) existing.remove();
+  }
+
+  function closeDialog(triggerCancel) {
+    const cancelCb = triggerCancel ? activeDialogCancel : null;
     activeDialogConfirm = null;
+    activeDialogCancel = null;
+    activeDialogExtra = null;
     activeDialogFields = [];
+    removeExtraDialogBtn();
     els.dialogError.hidden = true;
     els.dialogError.textContent = '';
     if (els.appDialog.open) {
       els.appDialog.close();
     }
+    if (cancelCb) cancelCb();
   }
 
   function openDialog(options) {
     closeContextMenu();
+    removeExtraDialogBtn();
     els.dialogTitle.textContent = options.title || '';
     els.dialogFields.innerHTML = '';
     els.dialogError.hidden = true;
@@ -103,6 +118,8 @@
 
     activeDialogFields = Array.isArray(options.fields) ? options.fields : [];
     activeDialogConfirm = typeof options.onConfirm === 'function' ? options.onConfirm : null;
+    activeDialogCancel = typeof options.onCancel === 'function' ? options.onCancel : null;
+    activeDialogExtra = typeof options.onExtraAction === 'function' ? options.onExtraAction : null;
 
     if (options.message) {
       const p = document.createElement('p');
@@ -145,8 +162,22 @@
     });
 
     els.dialogCancel.hidden = Boolean(options.hideCancel);
+    els.dialogCancel.textContent = options.cancelText || '取消';
     els.dialogConfirm.textContent = options.confirmText || '確認';
     els.dialogConfirm.className = options.danger ? 'danger' : 'primary';
+
+    if (options.extraActionText && els.dialogActions) {
+      const extraBtn = document.createElement('button');
+      extraBtn.type = 'button';
+      extraBtn.className = `dialog-extra-btn ${options.extraActionDanger ? 'danger' : ''}`;
+      extraBtn.textContent = options.extraActionText;
+      extraBtn.addEventListener('click', () => {
+        const cb = activeDialogExtra;
+        closeDialog(false);
+        if (cb) cb();
+      });
+      els.dialogActions.insertBefore(extraBtn, els.dialogCancel);
+    }
 
     els.appDialog.showModal();
     if (firstInput) {
@@ -162,8 +193,12 @@
       tab.addEventListener('click', () => switchView(tab.dataset.view));
     });
 
-    els.dialogClose.addEventListener('click', closeDialog);
-    els.dialogCancel.addEventListener('click', closeDialog);
+    els.dialogClose.addEventListener('click', () => closeDialog(true));
+    els.dialogCancel.addEventListener('click', () => closeDialog(true));
+    els.appDialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeDialog(true);
+    });
 
     els.dialogForm.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -181,7 +216,7 @@
       }
 
       const callback = activeDialogConfirm;
-      closeDialog();
+      closeDialog(false);
       if (callback) callback(values);
     });
 
@@ -220,6 +255,9 @@
     PCW.graph.init();
     switchView(PCW.state.ui.activeView || 'write');
     PCW.setStatus('已儲存', false);
+    if (PCW.sync && PCW.sync.init) {
+      PCW.sync.init();
+    }
   }
 
   PCW.switchView = switchView;

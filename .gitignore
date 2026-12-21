@@ -3,3 +3,5 @@
 .env.*
 .DS_Store
 Thumbs.db
+firebase版本/
+localhost版本/

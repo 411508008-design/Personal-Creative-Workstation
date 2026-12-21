@@ -1064,6 +1064,103 @@ body.focus-mode .doc-card {
   border-color: var(--blue);
 }
 
+/* Auth & Sync UI */
+.auth-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 11px;
+  white-space: nowrap;
+}
+
+.auth-btn:hover {
+  background: var(--surface-muted);
+}
+
+.auth-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+.user-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.user-name {
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-signout {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.auth-signout:hover {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: #f0cfd3;
+}
+
+.remote-doc-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 36px;
+  background: #fff8e6;
+  border-bottom: 1px solid #f2d58a;
+  color: #7c4f00;
+  font-size: 12px;
+}
+
+.remote-doc-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.remote-doc-actions button {
+  font-size: 12px;
+  padding: 4px 9px;
+  border: 1px solid #e6c675;
+  background: #fff;
+}
+
+.remote-doc-actions button.primary {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+
 /* Responsive */
 @media (max-width: 860px) {
   .workspace {

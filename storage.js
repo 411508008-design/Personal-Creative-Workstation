@@ -1,10 +1,15 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'pcw_v4';
-  const LEGACY_KEY = 'pcw3';
+  const GUEST_KEY = 'pcw_v4_guest';
+  const LEGACY_V4_KEY = 'pcw_v4';
+  const LEGACY_V3_KEY = 'pcw3';
+  const MIGRATED_FLAG_KEY = 'pcw_v4_guest_migrated_for';
+  const MAX_DOC_CONTENT_BYTES = 800000;
 
   const PCW = (global.PCW = global.PCW || {});
+
+  let currentUid = null;
 
   function uid(prefix) {
     const rand = Math.random().toString(36).slice(2, 7);
@@ -27,6 +32,14 @@
     return (temp.textContent || temp.innerText || '').replace(/\u00a0/g, ' ');
   }
 
+  function getUtf8ByteLength(str) {
+    if (!str) return 0;
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(String(str)).length;
+    }
+    return unescape(encodeURIComponent(String(str))).length;
+  }
+
   function formatTime(ts) {
     if (!ts) return '';
     const d = new Date(ts);
@@ -35,18 +48,24 @@
     return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
+  function getStorageKeyForUid(userId) {
+    return userId ? `pcw_v4_user_${userId}` : GUEST_KEY;
+  }
+
   function createEmptyState() {
     return {
       documents: [],
       folders: [],
       graphs: [],
       nodes: [],
+      graphNodes: [],
       edges: [],
       ui: {
         activeView: 'write',
         activeDocId: null,
         activeGraphId: null,
         collapsedFolderIds: [],
+        updatedAt: 0,
       },
     };
   }
@@ -54,6 +73,7 @@
   function migrateLegacyPcw3(raw) {
     const state = createEmptyState();
     const docIdMap = new Map();
+    const now = Date.now();
 
     if (Array.isArray(raw.docs)) {
       raw.docs.forEach((d) => {
@@ -64,7 +84,7 @@
           title: typeof d.title === 'string' && d.title ? d.title : '未命名文件',
           folderId: null,
           contentHtml: typeof d.html === 'string' ? d.html : '',
-          updatedAt: Date.now(),
+          updatedAt: now,
         });
       });
     }
@@ -78,6 +98,7 @@
           panX: 0,
           panY: 0,
           zoom: 1,
+          updatedAt: now,
         });
 
         const nodeIdMap = new Map();
@@ -88,14 +109,20 @@
             const mappedDocId = n.doc != null ? docIdMap.get(String(n.doc)) || null : null;
             state.nodes.push({
               id: newNodeId,
-              graphId: newGraphId,
               type: mappedDocId ? 'document' : 'independent',
               documentId: mappedDocId,
               name: typeof n.name === 'string' && n.name ? n.name : '節點',
               note: typeof n.note === 'string' ? n.note : '',
               color: typeof n.c === 'string' && n.c ? n.c : (mappedDocId ? '#7c5cbf' : '#3867d6'),
+              updatedAt: now,
+            });
+            state.graphNodes.push({
+              id: `${newGraphId}__${newNodeId}`,
+              graphId: newGraphId,
+              nodeId: newNodeId,
               x: Number.isFinite(Number(n.x)) ? Number(n.x) : 160,
               y: Number.isFinite(Number(n.y)) ? Number(n.y) : 160,
+              updatedAt: now,
             });
           });
         }
@@ -114,6 +141,7 @@
                 direction: 'none',
                 color: '#667085',
                 style: 'solid',
+                updatedAt: now,
               });
             }
           });
@@ -123,12 +151,14 @@
 
     if (state.documents.length > 0) state.ui.activeDocId = state.documents[0].id;
     if (state.graphs.length > 0) state.ui.activeGraphId = state.graphs[0].id;
+    state.ui.updatedAt = now;
     return state;
   }
 
   function normalizeState(raw) {
     const base = createEmptyState();
     if (!raw || typeof raw !== 'object') return base;
+    const now = Date.now();
 
     base.folders = Array.isArray(raw.folders)
       ? raw.folders
@@ -137,6 +167,7 @@
             id: String(f.id),
             name: typeof f.name === 'string' && f.name.trim() ? f.name : '未命名資料夾',
             parentId: f.parentId ? String(f.parentId) : null,
+            updatedAt: Number.isFinite(Number(f.updatedAt)) ? Number(f.updatedAt) : now,
           }))
       : [];
 
@@ -155,7 +186,7 @@
             title: typeof d.title === 'string' ? d.title : '未命名文件',
             folderId: d.folderId && folderIds.has(String(d.folderId)) ? String(d.folderId) : null,
             contentHtml: typeof d.contentHtml === 'string' ? d.contentHtml : '',
-            updatedAt: Number.isFinite(Number(d.updatedAt)) ? Number(d.updatedAt) : Date.now(),
+            updatedAt: Number.isFinite(Number(d.updatedAt)) ? Number(d.updatedAt) : now,
           }))
       : [];
 
@@ -168,29 +199,71 @@
             panX: Number.isFinite(Number(g.panX)) ? Number(g.panX) : 0,
             panY: Number.isFinite(Number(g.panY)) ? Number(g.panY) : 0,
             zoom: Number.isFinite(Number(g.zoom)) ? Math.min(2.5, Math.max(0.25, Number(g.zoom))) : 1,
+            updatedAt: Number.isFinite(Number(g.updatedAt)) ? Number(g.updatedAt) : now,
           }))
       : [];
 
     const graphIds = new Set(base.graphs.map((g) => g.id));
-    const docIds = new Set(base.documents.map((d) => d.id));
 
-    base.nodes = Array.isArray(raw.nodes)
-      ? raw.nodes
-          .filter((n) => n && n.id && graphIds.has(String(n.graphId)))
-          .map((n) => ({
-            id: String(n.id),
-            graphId: String(n.graphId),
+    // 支援新格式 (nodes + graphNodes) 以及自動升級舊格式 (node 內含 graphId, x, y)
+    const nodeSeen = new Set();
+    const migratedGraphNodes = [];
+
+    if (Array.isArray(raw.nodes)) {
+      raw.nodes.forEach((n) => {
+        if (!n || !n.id) return;
+        const nodeId = String(n.id);
+        const nodeUpdatedAt = Number.isFinite(Number(n.updatedAt)) ? Number(n.updatedAt) : now;
+        if (!nodeSeen.has(nodeId)) {
+          nodeSeen.add(nodeId);
+          base.nodes.push({
+            id: nodeId,
             type: n.type === 'document' ? 'document' : 'independent',
             documentId: n.type === 'document' && n.documentId ? String(n.documentId) : null,
             name: typeof n.name === 'string' ? n.name : '新節點',
             note: typeof n.note === 'string' ? n.note : '',
             color: typeof n.color === 'string' && n.color ? n.color : '#3867d6',
+            updatedAt: nodeUpdatedAt,
+          });
+        }
+        // 若是舊版資料（node 自帶 graphId），轉成 graphNodes 紀錄
+        if (n.graphId && graphIds.has(String(n.graphId)) && !Array.isArray(raw.graphNodes)) {
+          const gId = String(n.graphId);
+          migratedGraphNodes.push({
+            id: `${gId}__${nodeId}`,
+            graphId: gId,
+            nodeId,
             x: Number.isFinite(Number(n.x)) ? Number(n.x) : 120,
             y: Number.isFinite(Number(n.y)) ? Number(n.y) : 120,
-          }))
-      : [];
+            updatedAt: nodeUpdatedAt,
+          });
+        }
+      });
+    }
 
     const nodeIds = new Set(base.nodes.map((n) => n.id));
+    const rawGraphNodes = Array.isArray(raw.graphNodes) ? raw.graphNodes : migratedGraphNodes;
+    const gnSeen = new Set();
+
+    rawGraphNodes.forEach((gn) => {
+      if (!gn || !gn.graphId || !gn.nodeId) return;
+      const gId = String(gn.graphId);
+      const nId = String(gn.nodeId);
+      if (!graphIds.has(gId) || !nodeIds.has(nId)) return;
+      const gnId = `${gId}__${nId}`;
+      if (gnSeen.has(gnId)) return;
+      gnSeen.add(gnId);
+      base.graphNodes.push({
+        id: gnId,
+        graphId: gId,
+        nodeId: nId,
+        x: Number.isFinite(Number(gn.x)) ? Number(gn.x) : 120,
+        y: Number.isFinite(Number(gn.y)) ? Number(gn.y) : 120,
+        updatedAt: Number.isFinite(Number(gn.updatedAt)) ? Number(gn.updatedAt) : now,
+      });
+    });
+
+    const placedPairs = new Set(base.graphNodes.map((gn) => `${gn.graphId}::${gn.nodeId}`));
     base.edges = Array.isArray(raw.edges)
       ? raw.edges
           .filter(
@@ -198,8 +271,8 @@
               e &&
               e.id &&
               graphIds.has(String(e.graphId)) &&
-              nodeIds.has(String(e.fromNodeId)) &&
-              nodeIds.has(String(e.toNodeId))
+              placedPairs.has(`${String(e.graphId)}::${String(e.fromNodeId)}`) &&
+              placedPairs.has(`${String(e.graphId)}::${String(e.toNodeId)}`)
           )
           .map((e) => ({
             id: String(e.id),
@@ -210,9 +283,11 @@
             direction: ['none', 'forward', 'both'].includes(e.direction) ? e.direction : 'none',
             color: typeof e.color === 'string' && e.color ? e.color : '#667085',
             style: ['solid', 'dashed', 'dotted'].includes(e.style) ? e.style : 'solid',
+            updatedAt: Number.isFinite(Number(e.updatedAt)) ? Number(e.updatedAt) : now,
           }))
       : [];
 
+    const docIds = new Set(base.documents.map((d) => d.id));
     const rawUi = raw.ui && typeof raw.ui === 'object' ? raw.ui : {};
     base.ui.activeView = rawUi.activeView === 'graph' ? 'graph' : 'write';
     base.ui.activeDocId =
@@ -226,26 +301,104 @@
     base.ui.collapsedFolderIds = Array.isArray(rawUi.collapsedFolderIds)
       ? rawUi.collapsedFolderIds.map(String).filter((id) => folderIds.has(id))
       : [];
+    base.ui.updatedAt = Number.isFinite(Number(rawUi.updatedAt)) ? Number(rawUi.updatedAt) : 0;
 
     return base;
   }
 
-  function loadState() {
+  function hasAnyUserContent(state) {
+    if (!state) return false;
+    return (
+      state.documents.length > 0 ||
+      state.folders.length > 0 ||
+      state.graphs.length > 0 ||
+      state.nodes.length > 0 ||
+      state.graphNodes.length > 0 ||
+      state.edges.length > 0
+    );
+  }
+
+  function loadGuestOrLegacyLocalState() {
     try {
-      const saved = global.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        return normalizeState(JSON.parse(saved));
+      const guestSaved = global.localStorage.getItem(GUEST_KEY);
+      if (guestSaved) {
+        return normalizeState(JSON.parse(guestSaved));
       }
-      const legacy = global.localStorage.getItem(LEGACY_KEY);
-      if (legacy) {
-        const migrated = migrateLegacyPcw3(JSON.parse(legacy));
-        global.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      const legacyV4 = global.localStorage.getItem(LEGACY_V4_KEY);
+      if (legacyV4) {
+        const normalized = normalizeState(JSON.parse(legacyV4));
+        global.localStorage.setItem(GUEST_KEY, JSON.stringify(normalized));
+        return normalized;
+      }
+      const legacyV3 = global.localStorage.getItem(LEGACY_V3_KEY);
+      if (legacyV3) {
+        const migrated = migrateLegacyPcw3(JSON.parse(legacyV3));
+        global.localStorage.setItem(GUEST_KEY, JSON.stringify(migrated));
         return migrated;
       }
     } catch (err) {
       console.error('載入本機資料失敗：', err);
     }
     return createEmptyState();
+  }
+
+  function readUnmigratedLocalDataFor(userId) {
+    try {
+      const migratedFor = global.localStorage.getItem(MIGRATED_FLAG_KEY);
+      if (migratedFor && migratedFor === userId) {
+        return null;
+      }
+      const candidates = [
+        global.localStorage.getItem(GUEST_KEY),
+        global.localStorage.getItem(LEGACY_V4_KEY),
+      ];
+      for (const raw of candidates) {
+        if (!raw) continue;
+        const parsed = normalizeState(JSON.parse(raw));
+        if (hasAnyUserContent(parsed)) return parsed;
+      }
+      const v3Raw = global.localStorage.getItem(LEGACY_V3_KEY);
+      if (v3Raw) {
+        const parsed = migrateLegacyPcw3(JSON.parse(v3Raw));
+        if (hasAnyUserContent(parsed)) return parsed;
+      }
+    } catch (err) {
+      console.error('讀取待轉移本機資料失敗：', err);
+    }
+    return null;
+  }
+
+  function markGuestDataMigrated(userId) {
+    try {
+      if (userId) {
+        global.localStorage.setItem(MIGRATED_FLAG_KEY, userId);
+      }
+    } catch (_) {}
+  }
+
+  function loadStateForUid(userId) {
+    if (!userId) {
+      return loadGuestOrLegacyLocalState();
+    }
+    try {
+      const raw = global.localStorage.getItem(getStorageKeyForUid(userId));
+      if (raw) {
+        return normalizeState(JSON.parse(raw));
+      }
+    } catch (err) {
+      console.error('載入帳號本機快取失敗：', err);
+    }
+    return createEmptyState();
+  }
+
+  function switchAccountStorage(userId) {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    currentUid = userId || null;
+    PCW.state = loadStateForUid(currentUid);
+    return PCW.state;
   }
 
   let saveTimer = null;
@@ -257,14 +410,23 @@
     el.classList.toggle('is-saving', Boolean(isSaving));
   }
 
-  function saveStateNow() {
+  function writeCurrentToLocalStorage() {
+    const key = getStorageKeyForUid(currentUid);
+    global.localStorage.setItem(key, JSON.stringify(PCW.state));
+  }
+
+  function saveStateNow(options) {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
     try {
-      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(PCW.state));
-      setStatus('已儲存', false);
+      writeCurrentToLocalStorage();
+      if (PCW.sync && PCW.sync.isSignedIn && PCW.sync.isSignedIn()) {
+        PCW.sync.notifyLocalChange({ immediate: true, reason: options?.reason });
+      } else {
+        setStatus('已儲存', false);
+      }
     } catch (err) {
       console.error('儲存本機資料失敗：', err);
       setStatus('儲存失敗（本機空間不足或受限）', false);
@@ -273,23 +435,36 @@
 
   function saveStateSilent() {
     try {
-      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(PCW.state));
+      writeCurrentToLocalStorage();
+      if (PCW.sync && PCW.sync.isSignedIn && PCW.sync.isSignedIn()) {
+        PCW.sync.notifyLocalChange({ immediate: false, silent: true, reason: 'ui' });
+      }
     } catch (err) {
       console.error('儲存本機資料失敗：', err);
     }
   }
 
-  function scheduleSave(delayMs) {
+  function scheduleSave(delayMs, options) {
     setStatus('儲存中…', true);
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveStateNow, typeof delayMs === 'number' ? delayMs : 250);
+    saveTimer = setTimeout(() => saveStateNow(options), typeof delayMs === 'number' ? delayMs : 250);
   }
 
-  PCW.state = loadState();
+  PCW.MAX_DOC_CONTENT_BYTES = MAX_DOC_CONTENT_BYTES;
+  PCW.state = loadStateForUid(null);
   PCW.uid = uid;
   PCW.escapeHtml = escapeHtml;
   PCW.stripHtml = stripHtml;
+  PCW.getUtf8ByteLength = getUtf8ByteLength;
   PCW.formatTime = formatTime;
+  PCW.createEmptyState = createEmptyState;
+  PCW.normalizeState = normalizeState;
+  PCW.hasAnyUserContent = hasAnyUserContent;
+  PCW.switchAccountStorage = switchAccountStorage;
+  PCW.readUnmigratedLocalDataFor = readUnmigratedLocalDataFor;
+  PCW.markGuestDataMigrated = markGuestDataMigrated;
+  PCW.getCurrentStorageUid = () => currentUid;
+  PCW.writeCurrentToLocalStorage = writeCurrentToLocalStorage;
   PCW.saveStateNow = saveStateNow;
   PCW.saveStateSilent = saveStateSilent;
   PCW.scheduleSave = scheduleSave;

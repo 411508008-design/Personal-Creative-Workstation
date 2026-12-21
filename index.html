@@ -16,6 +16,14 @@
       </nav>
       <div class="header-right">
         <span id="saveStatus" class="save-status" aria-live="polite">已儲存</span>
+        <div id="authArea" class="auth-area">
+          <button type="button" id="btnGoogleSignIn" class="auth-btn">Google 登入</button>
+          <div id="userChip" class="user-chip" hidden>
+            <img id="userAvatar" class="user-avatar" alt="" hidden>
+            <span id="userName" class="user-name"></span>
+            <button type="button" id="btnSignOut" class="auth-signout">登出</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -68,6 +76,14 @@
               <button type="button" data-cmd="removeFormat" title="清除格式">清除格式</button>
             </div>
 
+            <div id="remoteDocBanner" class="remote-doc-banner" hidden>
+              <span>此文件已在其他裝置更新，目前保留您正在編輯的內容。</span>
+              <div class="remote-doc-actions">
+                <button type="button" id="btnApplyRemoteDoc" class="primary">載入雲端版本</button>
+                <button type="button" id="btnDismissRemoteDoc">保留目前編輯</button>
+              </div>
+            </div>
+
             <div id="editorScroll" class="editor-scroll">
               <article id="docContent" class="doc-content" contenteditable="true" data-placeholder="開始寫作…"></article>
             </div>
@@ -93,6 +109,7 @@
         <div class="graph-tools">
           <button type="button" id="btnAddIndNode" class="tool-btn">＋ 獨立節點</button>
           <button type="button" id="btnAddDocNode" class="tool-btn">＋ 文件節點</button>
+          <button type="button" id="btnAddExistingNode" class="tool-btn">＋ 加入既有節點</button>
           <button type="button" id="btnStartLink" class="tool-btn">⌁ 建立連線</button>
         </div>
         <p class="help-text">
@@ -164,7 +181,8 @@
           <div class="inspector-actions">
             <button type="button" id="btnOpenLinkedDoc" class="primary" hidden>開啟關聯文件</button>
             <button type="button" id="btnInspStartLink" class="tool-btn">從此節點建立連線</button>
-            <button type="button" id="btnDeleteNode" class="danger">刪除節點</button>
+            <button type="button" id="btnRemoveNodeFromGraph" class="tool-btn">從此圖移除</button>
+            <button type="button" id="btnDeleteNode" class="danger">永久刪除節點</button>
           </div>
         </div>
 
@@ -225,7 +243,9 @@
     </form>
   </dialog>
 
+  <script src="firebase-config.js"></script>
   <script src="storage.js"></script>
+  <script src="firebase-sync.js"></script>
   <script src="writing.js"></script>
   <script src="graph.js"></script>
   <script src="app.js"></script>
