@@ -14,6 +14,7 @@
     els.editorBox = document.getElementById('editorBox');
     els.docTitle = document.getElementById('docTitle');
     els.docContent = document.getElementById('docContent');
+    els.mdBackdrop = document.getElementById('mdBackdrop');
     els.editorScroll = document.getElementById('editorScroll');
     els.editorToolbar = document.getElementById('editorToolbar');
     els.wordCount = document.getElementById('wordCount');
@@ -112,8 +113,12 @@
   }
 
   function countWordsFromElement(el) {
-    const raw = (el.innerText || el.textContent || '').replace(/\u00a0/g, ' ');
+    const raw = (el.value != null ? el.value : el.textContent || '').replace(/\u00a0/g, ' ');
     return raw.replace(/\s+/g, '').length;
+  }
+
+  function updateToolbarStates() {
+    // 純文字 Markdown 編輯器不需切換 execCommand 樣式高亮
   }
 
   function normalizeEmptyEditorContent() {
@@ -213,7 +218,7 @@
     if (query) {
       const matches = PCW.state.documents.filter((doc) => {
         const titleMatch = (doc.title || '').toLowerCase().includes(query);
-        const bodyMatch = PCW.stripHtml(doc.contentHtml).toLowerCase().includes(query);
+        const bodyMatch = (doc.contentMarkdown || '').toLowerCase().includes(query);
         return titleMatch || bodyMatch;
       });
 
@@ -400,9 +405,10 @@
     if (els.docTitle.value !== doc.title) {
       els.docTitle.value = doc.title || '';
     }
-    if (els.docContent.innerHTML !== (doc.contentHtml || '')) {
-      els.docContent.innerHTML = doc.contentHtml || '';
+    if (els.docContent.value !== (doc.contentMarkdown || '')) {
+      els.docContent.value = doc.contentMarkdown || '';
     }
+    syncMarkdownOverlay();
     if (!preserve) {
       els.editorScroll.scrollTop = 0;
     }
@@ -434,6 +440,7 @@
     PCW.saveStateSilent();
     renderTree();
     renderEditor();
+    if (PCW.closeDrawer) PCW.closeDrawer();
   }
 
   function createDocument(folderId) {
@@ -444,7 +451,7 @@
       id: PCW.uid('doc'),
       title: '未命名文件',
       folderId: targetFolderId,
-      contentHtml: '',
+      contentMarkdown: '',
       updatedAt: Date.now(),
     };
     PCW.state.documents.unshift(doc);
@@ -625,31 +632,240 @@
     els.btnFocusMode.textContent = active ? '退出專注' : '專注模式';
   }
 
+  let isComposing = false;
+
+  function renderInlineMarkdown(escapedText) {
+    // 單次掃描，避免後續正則誤匹配已產生的 HTML 標籤內之星號
+    return escapedText.replace(
+      /\*\*\*([^\n*]+?)\*\*\*|\*\*([^\n*]+?)\*\*|\*([^\n*]+?)\*/g,
+      (match, boldItalic, bold, italic) => {
+        if (boldItalic !== undefined) {
+          return `<span class="md-bold-italic"><span class="md-syntax">***</span>${boldItalic}<span class="md-syntax">***</span></span>`;
+        }
+        if (bold !== undefined) {
+          return `<span class="md-bold"><span class="md-syntax">**</span>${bold}<span class="md-syntax">**</span></span>`;
+        }
+        return `<span class="md-italic"><span class="md-syntax">*</span>${italic}<span class="md-syntax">*</span></span>`;
+      }
+    );
+  }
+
+  function renderMarkdownHighlightHtml(text) {
+    const lines = String(text || '').split('\n');
+    return lines
+      .map((rawLine) => {
+        const safe = PCW.escapeHtml(rawLine);
+        let match;
+        if ((match = safe.match(/^(#{1}\s+)(.*)$/))) {
+          return `<span class="md-line md-line-h1"><span class="md-syntax">${match[1]}</span>${renderInlineMarkdown(match[2])}</span>`;
+        }
+        if ((match = safe.match(/^(#{2,6}\s+)(.*)$/))) {
+          return `<span class="md-line md-line-h2"><span class="md-syntax">${match[1]}</span>${renderInlineMarkdown(match[2])}</span>`;
+        }
+        if ((match = safe.match(/^(&gt;\s?)(.*)$/))) {
+          return `<span class="md-line md-line-quote"><span class="md-syntax">${match[1]}</span>${renderInlineMarkdown(match[2])}</span>`;
+        }
+        if ((match = safe.match(/^([-*]\s+)(.*)$/))) {
+          return `<span class="md-line"><span class="md-list-marker">${match[1]}</span>${renderInlineMarkdown(match[2])}</span>`;
+        }
+        return renderInlineMarkdown(safe);
+      })
+      .join('\n') + (String(text || '').endsWith('\n') ? '\n' : '');
+  }
+
+  function syncMarkdownOverlay() {
+    if (!els.mdBackdrop || !els.docContent) return;
+    els.mdBackdrop.innerHTML = renderMarkdownHighlightHtml(els.docContent.value);
+  }
+
+  function replaceRangePreservingUndo(textarea, start, end, text) {
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    let ok = false;
+    try {
+      ok = document.execCommand('insertText', false, text);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) {
+      textarea.setRangeText(text, start, end, 'select');
+    }
+  }
+
+  // 集中辨識與切換行內格式：plain / bold / italic / boldItalic
+  function getInlineWrapInfo(val, start, end) {
+    const selected = val.slice(start, end);
+    const innerMatch = selected.match(/^(\*{1,3})([\s\S]*?)(\*{1,3})$/);
+    if (innerMatch && innerMatch[1].length === innerMatch[3].length) {
+      const len = innerMatch[1].length;
+      return {
+        mode: 'inner',
+        stars: Math.min(3, len),
+        rangeStart: start,
+        rangeEnd: end,
+        core: innerMatch[2],
+      };
+    }
+
+    let leftStars = 0;
+    while (start - leftStars - 1 >= 0 && val[start - leftStars - 1] === '*') {
+      leftStars += 1;
+    }
+    let rightStars = 0;
+    while (end + rightStars < val.length && val[end + rightStars] === '*') {
+      rightStars += 1;
+    }
+    const outerStars = Math.min(3, Math.min(leftStars, rightStars));
+    if (outerStars > 0) {
+      return {
+        mode: 'outer',
+        stars: outerStars,
+        rangeStart: start - outerStars,
+        rangeEnd: end + outerStars,
+        core: selected,
+      };
+    }
+
+    return {
+      mode: 'none',
+      stars: 0,
+      rangeStart: start,
+      rangeEnd: end,
+      core: selected,
+    };
+  }
+
+  function toggleInlineFormat(textarea, target) {
+    let start = textarea.selectionStart;
+    let end = textarea.selectionEnd;
+    const val = textarea.value;
+
+    // 辨識標題行首的 # / ##，避免選取整行時將標題符號包進 ** 或 *
+    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const lineEndIdx = val.indexOf('\n', lineStart);
+    const lineEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
+    const headingMatch = val.slice(lineStart, lineEnd).match(/^(#{1,2}\s+)/);
+    if (headingMatch) {
+      const contentStart = lineStart + headingMatch[1].length;
+      if (start < contentStart && end >= contentStart) {
+        start = contentStart;
+      } else if (start === lineStart && end <= contentStart && end > start) {
+        start = contentStart;
+        end = contentStart;
+      }
+    }
+
+    const info = getInlineWrapInfo(val, start, end);
+
+    const hasBold = info.stars === 2 || info.stars === 3;
+    const hasItalic = info.stars === 1 || info.stars === 3;
+    const nextBold = target === 'bold' ? !hasBold : hasBold;
+    const nextItalic = target === 'italic' ? !hasItalic : hasItalic;
+    const nextStars = (nextBold ? 2 : 0) + (nextItalic ? 1 : 0);
+
+    const core = info.core || (target === 'bold' ? '粗體文字' : '斜體文字');
+    const marker = '*'.repeat(nextStars);
+    const replacement = `${marker}${core}${marker}`;
+
+    replaceRangePreservingUndo(textarea, info.rangeStart, info.rangeEnd, replacement);
+    textarea.setSelectionRange(
+      info.rangeStart + marker.length,
+      info.rangeStart + marker.length + core.length
+    );
+  }
+
+  function setParagraphBlock(textarea) {
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const val = textarea.value;
+    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const nextNewline = val.indexOf('\n', end);
+    const lineEnd = nextNewline === -1 ? val.length : nextNewline;
+    const updated = val
+      .slice(lineStart, lineEnd)
+      .split('\n')
+      .map((line) => line.replace(/^(#{1,6}\s+|>\s+|-\s+|\*\s+)/, ''))
+      .join('\n');
+    replaceRangePreservingUndo(textarea, lineStart, lineEnd, updated);
+    textarea.setSelectionRange(lineStart, lineStart + updated.length);
+  }
+
+  function toggleLinePrefix(textarea, prefix) {
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const val = textarea.value;
+    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const nextNewline = val.indexOf('\n', end);
+    const lineEnd = nextNewline === -1 ? val.length : nextNewline;
+    const lines = val.slice(lineStart, lineEnd).split('\n');
+    const allHave = lines.every((line) => line.startsWith(prefix));
+    const updated = lines
+      .map((line) => {
+        if (allHave) return line.slice(prefix.length);
+        const stripped = line.replace(/^(#{1,6}\s+|>\s+|-\s+)/, '');
+        return `${prefix}${stripped}`;
+      })
+      .join('\n');
+    replaceRangePreservingUndo(textarea, lineStart, lineEnd, updated);
+    textarea.setSelectionRange(lineStart, lineStart + updated.length);
+  }
+
+  function clearMarkdownFormatting(textarea) {
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const val = textarea.value;
+    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const nextNewline = val.indexOf('\n', end);
+    const lineEnd = nextNewline === -1 ? val.length : nextNewline;
+    const cleaned = val
+      .slice(lineStart, lineEnd)
+      .split('\n')
+      .map((line) =>
+        line
+          .replace(/^(#{1,6}\s+|>\s+|-\s+|\*\s+)/, '')
+          .replace(/\*\*\*([^\n*]+?)\*\*\*/g, '$1')
+          .replace(/\*\*([^\n*]+?)\*\*/g, '$1')
+          .replace(/\*([^\n*]+?)\*/g, '$1')
+          .replace(/__(.+?)__/g, '$1')
+          .replace(/_(.+?)_/g, '$1')
+          .replace(/`(.+?)`/g, '$1')
+      )
+      .join('\n');
+    replaceRangePreservingUndo(textarea, lineStart, lineEnd, cleaned);
+    textarea.setSelectionRange(lineStart, lineStart + cleaned.length);
+  }
+
   function applyEditorCommand(btn) {
     const doc = getActiveDoc();
-    if (!doc) return;
+    if (!doc || isComposing) return;
     els.docContent.focus();
 
     const cmd = btn.dataset.cmd;
     const block = btn.dataset.block;
 
-    if (cmd) {
-      document.execCommand(cmd, false, null);
-    } else if (block) {
-      let currentBlock = '';
-      try {
-        currentBlock = (document.queryCommandValue('formatBlock') || '').replace(/[<>]/g, '').toLowerCase();
-      } catch (_) {
-        currentBlock = '';
-      }
-      const target = block !== 'p' && currentBlock === block ? 'p' : block;
-      document.execCommand('formatBlock', false, `<${target}>`);
+    if (cmd === 'bold') {
+      toggleInlineFormat(els.docContent, 'bold');
+    } else if (cmd === 'italic') {
+      toggleInlineFormat(els.docContent, 'italic');
+    } else if (cmd === 'insertUnorderedList') {
+      toggleLinePrefix(els.docContent, '- ');
+    } else if (cmd === 'removeFormat') {
+      clearMarkdownFormatting(els.docContent);
+    } else if (block === 'h1') {
+      toggleLinePrefix(els.docContent, '# ');
+    } else if (block === 'h2') {
+      toggleLinePrefix(els.docContent, '## ');
+    } else if (block === 'blockquote') {
+      toggleLinePrefix(els.docContent, '> ');
+    } else if (block === 'p') {
+      // 「內文」只清除行首區塊符號，保留所有行內 Markdown 格式
+      setParagraphBlock(els.docContent);
     }
 
-    doc.contentHtml = normalizeEmptyEditorContent();
+    doc.contentMarkdown = els.docContent.value;
     doc.updatedAt = Date.now();
+    syncMarkdownOverlay();
     updateWordCountAndTime(doc);
-    updateToolbarStates();
     PCW.scheduleSave(250);
   }
 
@@ -681,64 +897,30 @@
       PCW.scheduleSave(250);
     });
 
-    els.docContent.addEventListener('input', () => {
+    els.docContent.addEventListener('compositionstart', () => {
+      isComposing = true;
+    });
+
+    els.docContent.addEventListener('compositionend', () => {
+      isComposing = false;
+      syncMarkdownOverlay();
       const doc = getActiveDoc();
       if (!doc) return;
-      doc.contentHtml = normalizeEmptyEditorContent();
+      doc.contentMarkdown = els.docContent.value;
       doc.updatedAt = Date.now();
       updateWordCountAndTime(doc);
-      updateToolbarStates();
       PCW.scheduleSave(300);
     });
 
-    els.docContent.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.shiftKey) return;
-      const sel = global.getSelection();
-      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
-      let node = sel.anchorNode;
-      if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
-      const bq = node ? node.closest('blockquote') : null;
-      if (!bq || !els.docContent.contains(bq)) return;
-
-      const currentLine = node === bq ? bq : node.closest('div, p') || node;
-      const isEmptyLine = (currentLine.textContent || '').replace(/\u200b/g, '').trim() === '';
-      if (!isEmptyLine) return;
-
-      e.preventDefault();
-      const p = document.createElement('p');
-      p.appendChild(document.createElement('br'));
-      const bqEmpty = (bq.textContent || '').replace(/\u200b/g, '').trim() === '';
-      if (bqEmpty) {
-        bq.replaceWith(p);
-      } else {
-        if (currentLine !== bq) currentLine.remove();
-        bq.insertAdjacentElement('afterend', p);
-      }
-      const range = document.createRange();
-      range.setStart(p, 0);
-      range.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(range);
-
+    els.docContent.addEventListener('input', () => {
+      syncMarkdownOverlay();
+      if (isComposing) return;
       const doc = getActiveDoc();
-      if (doc) {
-        doc.contentHtml = normalizeEmptyEditorContent();
-        doc.updatedAt = Date.now();
-        updateWordCountAndTime(doc);
-        updateToolbarStates();
-        PCW.scheduleSave(250);
-      }
-    });
-
-    els.docContent.addEventListener('paste', (e) => {
-      const clipboard = e.clipboardData;
-      if (!clipboard) return;
-      const html = clipboard.getData('text/html');
-      if (html) {
-        e.preventDefault();
-        const cleaned = sanitizePastedHtml(html);
-        document.execCommand('insertHTML', false, cleaned);
-      }
+      if (!doc) return;
+      doc.contentMarkdown = els.docContent.value;
+      doc.updatedAt = Date.now();
+      updateWordCountAndTime(doc);
+      PCW.scheduleSave(300);
     });
 
     els.editorScroll.addEventListener('click', (e) => {
@@ -780,7 +962,7 @@
         const target = PCW.state.documents.find((d) => d.id === pendingRemoteDocUpdate.id);
         if (target) {
           target.title = pendingRemoteDocUpdate.title;
-          target.contentHtml = pendingRemoteDocUpdate.contentHtml;
+          target.contentMarkdown = pendingRemoteDocUpdate.contentMarkdown;
           target.folderId = pendingRemoteDocUpdate.folderId;
           target.updatedAt = pendingRemoteDocUpdate.updatedAt;
           PCW.writeCurrentToLocalStorage();
@@ -803,7 +985,8 @@
     if (els.docSearch) els.docSearch.value = '';
     if (els.btnClearSearch) els.btnClearSearch.hidden = true;
     if (els.docTitle) els.docTitle.value = '';
-    if (els.docContent) els.docContent.innerHTML = '';
+    if (els.docContent) els.docContent.value = '';
+    if (els.mdBackdrop) els.mdBackdrop.innerHTML = '';
     if (els.wordCount) els.wordCount.textContent = '0 字';
     if (els.docModified) els.docModified.textContent = '';
     if (document.body.classList.contains('focus-mode')) {

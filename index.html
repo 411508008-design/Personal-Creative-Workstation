@@ -9,12 +9,14 @@
 <body>
   <div id="appShell" class="app-shell">
     <header id="appHeader" class="app-header">
+      <button type="button" id="btnToggleDrawer" class="icon-btn mobile-only" title="開合側邊欄" aria-label="開合側邊欄">☰</button>
       <div class="brand">個人創作工作站</div>
       <nav class="tabs" aria-label="工作區切換">
         <button type="button" class="tab is-active" data-view="write">Writing</button>
         <button type="button" class="tab" data-view="graph">Graph</button>
       </nav>
       <div class="header-right">
+        <button type="button" id="btnThemeToggle" class="theme-btn" title="切換亮色／深色模式" aria-label="切換深色模式">🌙</button>
         <span id="saveStatus" class="save-status" aria-live="polite">已儲存</span>
         <div id="authArea" class="auth-area">
           <button type="button" id="btnGoogleSignIn" class="auth-btn">Google 登入</button>
@@ -26,6 +28,8 @@
         </div>
       </div>
     </header>
+
+    <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
 
     <!-- Writing 工作區 -->
     <main id="writeView" class="workspace workspace-write">
@@ -85,7 +89,10 @@
             </div>
 
             <div id="editorScroll" class="editor-scroll">
-              <article id="docContent" class="doc-content" contenteditable="true" data-placeholder="開始寫作…"></article>
+              <div class="md-editor-stack">
+                <div id="mdBackdrop" class="md-backdrop" aria-hidden="true"></div>
+                <textarea id="docContent" class="doc-content doc-textarea" placeholder="以 Markdown 開始寫作…" spellcheck="false"></textarea>
+              </div>
             </div>
 
             <footer class="doc-footer">
@@ -134,6 +141,7 @@
             </div>
             <div class="graph-head-actions">
               <div class="zoom-controls" aria-label="畫布縮放控制">
+                <button type="button" id="btnGraphFocus" title="專注畫布模式">專注</button>
                 <button type="button" id="btnZoomOut" title="縮小">－</button>
                 <button type="button" id="btnZoomReset" title="重設為 100%">100%</button>
                 <button type="button" id="btnZoomIn" title="放大">＋</button>

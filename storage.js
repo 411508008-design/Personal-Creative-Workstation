@@ -5,11 +5,88 @@
   const LEGACY_V4_KEY = 'pcw_v4';
   const LEGACY_V3_KEY = 'pcw3';
   const MIGRATED_FLAG_KEY = 'pcw_v4_guest_migrated_for';
+  const GRAPH_VIEW_KEY = 'pcw_v4_graph_views';
   const MAX_DOC_CONTENT_BYTES = 800000;
 
   const PCW = (global.PCW = global.PCW || {});
 
   let currentUid = null;
+
+  function loadLocalGraphViews() {
+    try {
+      const raw = global.localStorage.getItem(GRAPH_VIEW_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveLocalGraphView(graphId, panX, panY, zoom) {
+    if (!graphId) return;
+    try {
+      const views = loadLocalGraphViews();
+      views[graphId] = {
+        panX: Number.isFinite(Number(panX)) ? Number(panX) : 0,
+        panY: Number.isFinite(Number(panY)) ? Number(panY) : 0,
+        zoom: Number.isFinite(Number(zoom)) ? Math.min(2.5, Math.max(0.25, Number(zoom))) : 1,
+      };
+      global.localStorage.setItem(GRAPH_VIEW_KEY, JSON.stringify(views));
+    } catch (_) {}
+  }
+
+  function htmlToMarkdown(html) {
+    if (!html) return '';
+    const temp = document.createElement('div');
+    temp.innerHTML = String(html);
+
+    function walk(node) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        return node.nodeValue.replace(/\u00a0/g, ' ');
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+      const tag = node.tagName.toUpperCase();
+      const inner = Array.from(node.childNodes).map(walk).join('');
+      switch (tag) {
+        case 'BR':
+          return '\n';
+        case 'STRONG':
+        case 'B':
+          return inner.trim() ? `**${inner}**` : inner;
+        case 'EM':
+        case 'I':
+          return inner.trim() ? `*${inner}*` : inner;
+        case 'H1':
+          return `# ${inner.trim()}\n\n`;
+        case 'H2':
+        case 'H3':
+          return `## ${inner.trim()}\n\n`;
+        case 'BLOCKQUOTE':
+          return (
+            inner
+              .trim()
+              .split('\n')
+              .map((line) => `> ${line}`)
+              .join('\n') + '\n\n'
+          );
+        case 'LI':
+          return `- ${inner.trim()}\n`;
+        case 'UL':
+        case 'OL':
+          return `${inner}\n`;
+        case 'P':
+        case 'DIV':
+          return `${inner.trimEnd()}\n\n`;
+        default:
+          return inner;
+      }
+    }
+
+    return Array.from(temp.childNodes)
+      .map(walk)
+      .join('')
+      .replace(/\n{3,}/g, '\n\n')
+      .trimEnd();
+  }
 
   function uid(prefix) {
     const rand = Math.random().toString(36).slice(2, 7);
@@ -83,7 +160,7 @@
           id: newId,
           title: typeof d.title === 'string' && d.title ? d.title : '未命名文件',
           folderId: null,
-          contentHtml: typeof d.html === 'string' ? d.html : '',
+          contentMarkdown: typeof d.contentMarkdown === 'string' ? d.contentMarkdown : htmlToMarkdown(d.html || ''),
           updatedAt: now,
         });
       });
@@ -185,22 +262,36 @@
             id: String(d.id),
             title: typeof d.title === 'string' ? d.title : '未命名文件',
             folderId: d.folderId && folderIds.has(String(d.folderId)) ? String(d.folderId) : null,
-            contentHtml: typeof d.contentHtml === 'string' ? d.contentHtml : '',
+            contentMarkdown:
+              typeof d.contentMarkdown === 'string'
+                ? d.contentMarkdown
+                : htmlToMarkdown(d.contentHtml || ''),
             updatedAt: Number.isFinite(Number(d.updatedAt)) ? Number(d.updatedAt) : now,
           }))
       : [];
 
+    const localViews = loadLocalGraphViews();
     base.graphs = Array.isArray(raw.graphs)
       ? raw.graphs
           .filter((g) => g && g.id)
-          .map((g) => ({
-            id: String(g.id),
-            title: typeof g.title === 'string' ? g.title : '未命名關聯圖',
-            panX: Number.isFinite(Number(g.panX)) ? Number(g.panX) : 0,
-            panY: Number.isFinite(Number(g.panY)) ? Number(g.panY) : 0,
-            zoom: Number.isFinite(Number(g.zoom)) ? Math.min(2.5, Math.max(0.25, Number(g.zoom))) : 1,
-            updatedAt: Number.isFinite(Number(g.updatedAt)) ? Number(g.updatedAt) : now,
-          }))
+          .map((g) => {
+            const gId = String(g.id);
+            const v = localViews[gId];
+            return {
+              id: gId,
+              title: typeof g.title === 'string' ? g.title : '未命名關聯圖',
+              panX: v && Number.isFinite(Number(v.panX))
+                ? Number(v.panX)
+                : Number.isFinite(Number(g.panX)) ? Number(g.panX) : 0,
+              panY: v && Number.isFinite(Number(v.panY))
+                ? Number(v.panY)
+                : Number.isFinite(Number(g.panY)) ? Number(g.panY) : 0,
+              zoom: v && Number.isFinite(Number(v.zoom))
+                ? Math.min(2.5, Math.max(0.25, Number(v.zoom)))
+                : Number.isFinite(Number(g.zoom)) ? Math.min(2.5, Math.max(0.25, Number(g.zoom))) : 1,
+              updatedAt: Number.isFinite(Number(g.updatedAt)) ? Number(g.updatedAt) : now,
+            };
+          })
       : [];
 
     const graphIds = new Set(base.graphs.map((g) => g.id));
@@ -455,6 +546,8 @@
   PCW.uid = uid;
   PCW.escapeHtml = escapeHtml;
   PCW.stripHtml = stripHtml;
+  PCW.htmlToMarkdown = htmlToMarkdown;
+  PCW.saveLocalGraphView = saveLocalGraphView;
   PCW.getUtf8ByteLength = getUtf8ByteLength;
   PCW.formatTime = formatTime;
   PCW.createEmptyState = createEmptyState;

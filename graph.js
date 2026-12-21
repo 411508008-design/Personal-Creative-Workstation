@@ -38,6 +38,7 @@
     els.btnAddDocNode = document.getElementById('btnAddDocNode');
     els.btnAddExistingNode = document.getElementById('btnAddExistingNode');
     els.btnStartLink = document.getElementById('btnStartLink');
+    els.btnGraphFocus = document.getElementById('btnGraphFocus');
     els.btnZoomOut = document.getElementById('btnZoomOut');
     els.btnZoomReset = document.getElementById('btnZoomReset');
     els.btnZoomIn = document.getElementById('btnZoomIn');
@@ -622,8 +623,6 @@
         return;
       }
 
-      setSelection('node', nodeId);
-
       if (e.pointerType === 'touch') {
         scheduleLongPress(e.clientX, e.clientY, (cx, cy) => {
           el.classList.remove('is-dragging');
@@ -650,7 +649,8 @@
       if (!activeDrag || activeDrag.nodeId !== nodeId || activeDrag.pointerId !== e.pointerId) return;
       const dxScreen = e.clientX - activeDrag.startClientX;
       const dyScreen = e.clientY - activeDrag.startClientY;
-      if (!activeDrag.moved && Math.hypot(dxScreen, dyScreen) < 3) return;
+      // 移動超過 6px 才判定為拖曳，避免手機輕觸就被資訊欄遮擋
+      if (!activeDrag.moved && Math.hypot(dxScreen, dyScreen) < 6) return;
 
       cancelLongPress();
       activeDrag.moved = true;
@@ -680,6 +680,9 @@
       } catch (_) {}
       if (didMove) {
         PCW.saveStateNow({ reason: 'graphNodeMove' });
+      } else {
+        // 僅在原地輕點（沒有拖曳）時才開啟右側資訊欄
+        setSelection('node', nodeId);
       }
     };
 
@@ -1229,19 +1232,17 @@
     graph.zoom = clamped;
     graph.panX = px - worldX * clamped;
     graph.panY = py - worldY * clamped;
-    graph.updatedAt = Date.now();
 
     applyWorldTransform(graph);
-    PCW.scheduleSave(300);
+    PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
   }
 
   function resetView(graph) {
     graph.panX = 0;
     graph.panY = 0;
     graph.zoom = 1;
-    graph.updatedAt = Date.now();
     applyWorldTransform(graph);
-    PCW.saveStateNow();
+    PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
   }
 
   function fitView(graph) {
@@ -1278,10 +1279,9 @@
     graph.zoom = zoom;
     graph.panX = rect.width / 2 - centerX * zoom;
     graph.panY = rect.height / 2 - centerY * zoom;
-    graph.updatedAt = Date.now();
 
     applyWorldTransform(graph);
-    PCW.saveStateNow();
+    PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
   }
 
   function renderSwatches(container, colors, onPick) {
@@ -1324,6 +1324,14 @@
       }
     });
 
+    if (els.btnGraphFocus) {
+      els.btnGraphFocus.addEventListener('click', () => {
+        const active = document.body.classList.toggle('graph-focus-mode');
+        els.btnGraphFocus.classList.toggle('is-active', active);
+        els.btnGraphFocus.textContent = active ? '顯示側欄' : '專注';
+      });
+    }
+
     els.btnZoomIn.addEventListener('click', () => {
       const graph = getActiveGraph();
       if (graph) zoomAtPoint(graph, graph.zoom * 1.2);
@@ -1341,7 +1349,25 @@
       if (graph) fitView(graph);
     });
 
+    const touchPointers = new Map();
+    let pinchState = null;
+
     els.viewport.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') {
+        touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touchPointers.size === 2) {
+          cancelLongPress();
+          activePan = null;
+          const pts = Array.from(touchPointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const graph = getActiveGraph();
+          if (graph) {
+            pinchState = { startDist: dist, startZoom: graph.zoom };
+          }
+          return;
+        }
+      }
+
       if (e.button !== 0) return;
       if (e.target.closest('.graph-node, .edge-hit, .edge-label-bg')) return;
       const graph = getActiveGraph();
@@ -1373,6 +1399,21 @@
     });
 
     els.viewport.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
+        touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touchPointers.size === 2 && pinchState) {
+          const pts = Array.from(touchPointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const midX = (pts[0].x + pts[1].x) / 2;
+          const midY = (pts[0].y + pts[1].y) / 2;
+          const graph = getActiveGraph();
+          if (graph) {
+            zoomAtPoint(graph, pinchState.startZoom * (dist / pinchState.startDist), midX, midY);
+          }
+          return;
+        }
+      }
+
       if (!activePan || activePan.pointerId !== e.pointerId) return;
       const dx = e.clientX - activePan.startClientX;
       const dy = e.clientY - activePan.startClientY;
@@ -1385,11 +1426,14 @@
 
       graph.panX = activePan.startPanX + dx;
       graph.panY = activePan.startPanY + dy;
-      graph.updatedAt = Date.now();
       applyWorldTransform(graph);
     });
 
     const finishPan = (e) => {
+      if (e.pointerType === 'touch') {
+        touchPointers.delete(e.pointerId);
+        if (touchPointers.size < 2) pinchState = null;
+      }
       cancelLongPress();
       if (!activePan || activePan.pointerId !== e.pointerId) return;
       const didMove = activePan.moved;
@@ -1401,7 +1445,8 @@
         }
       } catch (_) {}
       if (didMove) {
-        PCW.saveStateNow();
+        const graph = getActiveGraph();
+        if (graph) PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
       }
     };
 

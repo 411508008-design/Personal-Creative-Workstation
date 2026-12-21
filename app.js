@@ -13,6 +13,9 @@
     els.writeView = document.getElementById('writeView');
     els.graphView = document.getElementById('graphView');
     els.tabs = Array.from(document.querySelectorAll('.tab'));
+    els.btnToggleDrawer = document.getElementById('btnToggleDrawer');
+    els.drawerBackdrop = document.getElementById('drawerBackdrop');
+    els.btnThemeToggle = document.getElementById('btnThemeToggle');
 
     els.contextMenu = document.getElementById('contextMenu');
 
@@ -189,8 +192,31 @@
   }
 
   function bindEvents() {
+    if (els.btnToggleDrawer) {
+      els.btnToggleDrawer.addEventListener('click', () => {
+        const open = document.body.classList.toggle('drawer-open');
+        if (els.drawerBackdrop) els.drawerBackdrop.hidden = !open;
+      });
+    }
+
+    if (els.drawerBackdrop) {
+      els.drawerBackdrop.addEventListener('click', () => {
+        closeDrawer();
+      });
+    }
+
+    if (els.btnThemeToggle) {
+      els.btnThemeToggle.addEventListener('click', () => {
+        const dark = !document.body.classList.contains('theme-dark');
+        applyTheme(dark);
+      });
+    }
+
     els.tabs.forEach((tab) => {
-      tab.addEventListener('click', () => switchView(tab.dataset.view));
+      tab.addEventListener('click', () => {
+        closeDrawer();
+        switchView(tab.dataset.view);
+      });
     });
 
     els.dialogClose.addEventListener('click', () => closeDialog(true));
@@ -248,8 +274,35 @@
     });
   }
 
+  const THEME_KEY = 'pcw_theme';
+
+  function applyTheme(isDark) {
+    document.body.classList.toggle('theme-dark', isDark);
+    if (els.btnThemeToggle) {
+      els.btnThemeToggle.textContent = isDark ? '☀️' : '🌙';
+      els.btnThemeToggle.title = isDark ? '切換為亮色模式' : '切換為深色模式';
+    }
+    try {
+      global.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+    } catch (_) {}
+  }
+
+  function loadTheme() {
+    try {
+      applyTheme(global.localStorage.getItem(THEME_KEY) === 'dark');
+    } catch (_) {
+      applyTheme(false);
+    }
+  }
+
+  function closeDrawer() {
+    document.body.classList.remove('drawer-open');
+    if (els.drawerBackdrop) els.drawerBackdrop.hidden = true;
+  }
+
   function init() {
     cacheElements();
+    loadTheme();
     bindEvents();
     PCW.writing.init();
     PCW.graph.init();
@@ -261,6 +314,7 @@
   }
 
   PCW.switchView = switchView;
+  PCW.closeDrawer = closeDrawer;
   PCW.openContextMenu = openContextMenu;
   PCW.closeContextMenu = closeContextMenu;
   PCW.openDialog = openDialog;

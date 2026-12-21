@@ -2,6 +2,7 @@
   --bg: #f6f7f9;
   --surface: #ffffff;
   --surface-muted: #f1f3f6;
+  --hover: #edf0f5;
   --ink: #22262e;
   --muted: #6c7380;
   --line: #e2e5ea;
@@ -11,6 +12,35 @@
   --red: #c03946;
   --red-soft: #fdecef;
   --amber: #e69d18;
+  --dot: #d3dae4;
+  --label-bg: rgba(255, 255, 255, 0.92);
+  --label-border: #e2e6ee;
+  --label-text: #343b46;
+  --banner-bg: #fff8e6;
+  --banner-border: #f2d58a;
+  --banner-text: #7c4f00;
+}
+
+body.theme-dark {
+  --bg: #12151b;
+  --surface: #1b2029;
+  --surface-muted: #242a35;
+  --hover: #2a313e;
+  --ink: #e5e9f0;
+  --muted: #98a2b3;
+  --line: #2e3645;
+  --blue: #5c8df6;
+  --blue-hover: #4778e3;
+  --blue-soft: #1f2f52;
+  --red: #ef6a75;
+  --red-soft: #3a1f24;
+  --dot: #2b3342;
+  --label-bg: rgba(27, 32, 41, 0.94);
+  --label-border: #384152;
+  --label-text: #e5e9f0;
+  --banner-bg: #352c16;
+  --banner-border: #665222;
+  --banner-text: #f5d076;
 }
 
 [hidden] {
@@ -680,8 +710,8 @@ body.focus-mode .doc-card {
   min-height: 0;
   position: relative;
   overflow: hidden;
-  background-color: #f7f8fa;
-  background-image: radial-gradient(#d3dae4 1px, transparent 1px);
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
   background-size: 24px 24px;
   cursor: grab;
   touch-action: none;
@@ -741,8 +771,8 @@ body.focus-mode .doc-card {
 }
 
 .edge-label-bg {
-  fill: rgba(255, 255, 255, 0.92);
-  stroke: #e2e6ee;
+  fill: var(--label-bg);
+  stroke: var(--label-border);
   stroke-width: 1px;
   pointer-events: all;
   cursor: pointer;
@@ -751,7 +781,7 @@ body.focus-mode .doc-card {
 .edge-label-text {
   font-size: 12px;
   font-weight: 500;
-  fill: #343b46;
+  fill: var(--label-text);
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
@@ -1136,9 +1166,9 @@ body.focus-mode .doc-card {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 36px;
-  background: #fff8e6;
-  border-bottom: 1px solid #f2d58a;
-  color: #7c4f00;
+  background: var(--banner-bg);
+  border-bottom: 1px solid var(--banner-border);
+  color: var(--banner-text);
   font-size: 12px;
 }
 
@@ -1161,56 +1191,296 @@ body.focus-mode .doc-card {
   color: #fff;
 }
 
+/* Markdown Transparent Textarea + Highlight Overlay */
+.md-editor-stack {
+  display: grid;
+  grid-template-areas: "editor";
+  position: relative;
+  min-height: 100%;
+  width: 100%;
+}
+
+.md-backdrop,
+.doc-textarea {
+  grid-area: editor;
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Microsoft JhengHei", monospace;
+  font-size: 15px;
+  line-height: 1.85;
+  letter-spacing: 0;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+.md-backdrop {
+  color: var(--ink);
+  pointer-events: none;
+  user-select: none;
+}
+
+.doc-textarea {
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+  outline: none;
+  -webkit-text-fill-color: transparent;
+}
+
+.doc-textarea::placeholder {
+  color: #a1a8b3;
+  -webkit-text-fill-color: #a1a8b3;
+}
+
+.doc-textarea::selection {
+  background: rgba(56, 103, 214, 0.25);
+}
+
+body.theme-dark .doc-textarea::selection {
+  background: rgba(92, 141, 246, 0.35);
+}
+
+/* Markdown token & block styles (preserve same font-size/line-height for accurate caret alignment;
+   block classes are separated so future heading scaling can be enabled safely with a different renderer) */
+.md-line {
+  display: inline;
+}
+
+.md-syntax {
+  color: var(--muted);
+  opacity: 0.65;
+  font-weight: 400;
+  font-style: normal;
+}
+
+.md-bold {
+  font-weight: 700;
+}
+
+.md-italic {
+  font-style: italic;
+}
+
+.md-bold-italic {
+  font-weight: 700;
+  font-style: italic;
+}
+
+.md-line-h1 {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.md-line-h2 {
+  color: var(--ink);
+  font-weight: 700;
+  opacity: 0.92;
+}
+
+.md-line-quote {
+  color: var(--muted);
+  background: rgba(56, 103, 214, 0.06);
+  border-radius: 3px;
+}
+
+body.theme-dark .md-line-quote {
+  background: rgba(92, 141, 246, 0.1);
+}
+
+.md-list-marker {
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.theme-btn {
+  padding: 5px 8px;
+  font-size: 15px;
+  line-height: 1;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 6px;
+}
+
+.mobile-only {
+  display: none;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 56px 0 0 0;
+  background: rgba(0, 0, 0, 0.42);
+  z-index: 25;
+}
+
+/* Graph Focus Mode */
+body.graph-focus-mode .workspace-graph {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+body.graph-focus-mode #graphSidebar {
+  display: none;
+}
+
+/* Dark theme hover tweaks */
+body.theme-dark button:hover {
+  background: var(--hover);
+}
+
+body.theme-dark .tree-row:hover {
+  background: var(--hover);
+}
+
+body.theme-dark .tree-row.is-selected,
+body.theme-dark .graph-item.is-selected {
+  color: #9ec0ff;
+}
+
+body.theme-dark .node-kind-doc {
+  color: #b79bf2;
+}
+
+body.theme-dark .remote-doc-actions button:not(.primary) {
+  background: var(--surface);
+  border-color: var(--banner-border);
+  color: var(--ink);
+}
+
+body.theme-dark .zoom-controls {
+  background: var(--surface);
+}
+
+body.theme-dark .link-banner {
+  background: var(--banner-bg);
+  border-color: var(--banner-border);
+  color: var(--banner-text);
+}
+
 /* Responsive */
-@media (max-width: 860px) {
-  .workspace {
-    grid-template-columns: 210px minmax(0, 1fr);
+@media (max-width: 768px) {
+  .mobile-only {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
-  .workspace-graph {
-    grid-template-columns: 200px minmax(0, 1fr);
+  .app-header {
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .brand {
+    display: none;
+  }
+
+  .tabs {
+    gap: 2px;
+  }
+
+  .tab {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .header-right {
+    gap: 6px;
+  }
+
+  .save-status {
+    font-size: 11px;
+    max-width: 66px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .user-name {
+    display: none;
+  }
+
+  .user-chip {
+    padding: 2px;
+    gap: 4px;
+  }
+
+  .auth-btn {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+
+  .auth-signout {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+
+  .workspace,
+  .workspace-graph,
+  body.focus-mode .workspace-write,
+  body.graph-focus-mode .workspace-graph {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace > .sidebar {
+    position: fixed;
+    left: 0;
+    top: 56px;
+    bottom: 0;
+    width: min(290px, 84vw);
+    z-index: 30;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: 4px 0 22px rgba(0, 0, 0, 0.22);
+  }
+
+  body.drawer-open .workspace:not([hidden]) > .sidebar {
+    display: flex;
+    transform: translateX(0);
   }
 
   .inspector {
-    position: absolute;
+    position: fixed;
     right: 0;
     top: 56px;
     bottom: 0;
-    z-index: 20;
-    box-shadow: -6px 0 22px rgba(20, 30, 48, 0.14);
+    width: min(280px, 86vw);
+    z-index: 32;
+    box-shadow: -6px 0 22px rgba(0, 0, 0, 0.24);
   }
 
   .dochead,
   .editor-scroll,
-  .doc-footer {
-    padding-inline: 20px;
-  }
-
-  .toolbar {
+  .doc-footer,
+  .remote-doc-banner {
     padding-inline: 16px;
   }
-}
 
-@media (max-width: 600px) {
-  .app-header {
-    padding: 0 12px;
-    gap: 12px;
-  }
-
-  .brand {
-    font-size: 14px;
-  }
-
-  .workspace,
-  .workspace-graph {
-    grid-template-columns: 165px minmax(0, 1fr);
+  .dochead {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .dochead input {
     font-size: 19px;
   }
 
+  .toolbar {
+    padding-inline: 12px;
+  }
+
   .graph-head {
     flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+
+  .graph-head-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 }

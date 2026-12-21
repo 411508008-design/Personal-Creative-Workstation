@@ -84,15 +84,12 @@
         return JSON.stringify({
           title: item.title || '',
           folderId: item.folderId || null,
-          contentHtml: item.contentHtml || '',
+          contentMarkdown: item.contentMarkdown || '',
           updatedAt: item.updatedAt || 0,
         });
       case 'graphs':
         return JSON.stringify({
           title: item.title || '未命名關聯圖',
-          panX: Number(item.panX) || 0,
-          panY: Number(item.panY) || 0,
-          zoom: Number(item.zoom) || 1,
           updatedAt: item.updatedAt || 0,
         });
       case 'nodes':
@@ -181,7 +178,7 @@
 
       currentItems.forEach((item) => {
         if (col === 'documents') {
-          const bytes = PCW.getUtf8ByteLength(item.contentHtml || '');
+          const bytes = PCW.getUtf8ByteLength(item.contentMarkdown || '');
           if (bytes > PCW.MAX_DOC_CONTENT_BYTES) {
             oversizedDocs.push({ item, bytes });
             currentMap.set(item.id, prevMap.get(item.id) || null);
@@ -516,11 +513,7 @@
 
             if (change.type === 'removed') {
               if (idx !== -1) {
-                const localItem = currentList[idx];
                 if (col === 'documents' && PCW.writing.isEditingDocument(docId)) {
-                  return;
-                }
-                if (lastSynced[col].get(docId) !== serializeEntity(col, localItem)) {
                   return;
                 }
                 currentList.splice(idx, 1);
@@ -555,6 +548,13 @@
                 PCW.writing.notifyRemoteDocConflict(remoteData);
               }
               return;
+            }
+
+            // 視角狀態 (panX, panY, zoom) 僅留本機，不被遠端覆蓋
+            if (col === 'graphs' && localItem) {
+              remoteData.panX = localItem.panX;
+              remoteData.panY = localItem.panY;
+              remoteData.zoom = localItem.zoom;
             }
 
             if (idx !== -1) {

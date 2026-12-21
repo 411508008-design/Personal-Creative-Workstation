@@ -21,14 +21,11 @@ rules_version = '2';
 // 3. Collection: users/{userId}/documents/{docId}
 //    - title: string (required, size <= 300)
 //    - folderId: string | null (required, size <= 128)
-//    - contentHtml: string (required, size <= 800000)
+//    - contentMarkdown: string (required, size <= 800000)
 //    - updatedAt: number (required, >= 0)
 //
 // 4. Collection: users/{userId}/graphs/{graphId}
 //    - title: string (required, size <= 300)
-//    - panX: number (required)
-//    - panY: number (required)
-//    - zoom: number (required, 0.1 <= zoom <= 5.0)
 //    - updatedAt: number (required, >= 0)
 //
 // 5. Collection: users/{userId}/nodes/{nodeId} (跨圖共用節點本體)
@@ -124,19 +121,16 @@ service cloud.firestore {
     }
 
     function isValidDocument(data) {
-      return hasExactFields(data, ['title', 'folderId', 'contentHtml', 'updatedAt']) &&
+      return hasExactFields(data, ['title', 'folderId', 'contentMarkdown', 'updatedAt']) &&
         isValidString(data.title, 300) &&
         isNullableId(data.folderId) &&
-        isValidString(data.contentHtml, 800000) &&
+        isValidString(data.contentMarkdown, 800000) &&
         isValidTimestampNum(data.updatedAt);
     }
 
     function isValidGraph(data) {
-      return hasExactFields(data, ['title', 'panX', 'panY', 'zoom', 'updatedAt']) &&
+      return hasExactFields(data, ['title', 'updatedAt']) &&
         isValidString(data.title, 300) &&
-        data.panX is number &&
-        data.panY is number &&
-        data.zoom is number && data.zoom >= 0.1 && data.zoom <= 5.0 &&
         isValidTimestampNum(data.updatedAt);
     }
 
