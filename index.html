@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>個人創作工作站</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#000000">
 </head>
 <body>
   <div id="appShell" class="app-shell">
@@ -257,5 +259,14 @@
   <script src="writing.js"></script>
   <script src="graph.js"></script>
   <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js")
+          .then(() => console.log("Service Worker registered"))
+          .catch(error => console.error("Service Worker error:", error));
+      });
+    }
+  </script>
 </body>
 </html>
