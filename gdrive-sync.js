@@ -109,9 +109,9 @@
     return Boolean(accessToken && Date.now() < tokenExpiresAt - 60000);
   }
 
-  function renderAuthUi() {
-    const meta = PCW.storage.getSyncMeta();
-    const linked = isLinked();
+  function renderAuthUi(overrideMeta) {
+    const meta = overrideMeta || PCW.storage.getSyncMeta();
+    const linked = Boolean(meta && meta.provider === 'gdrive');
     if (els.btnCloudSync) {
       els.btnCloudSync.hidden = linked;
     }
@@ -1606,9 +1606,10 @@
       meta.lastSyncAt = Date.now();
 
       PCW.state = targetState;
+      await PCW.storage.saveSyncMeta(meta);
       await PCW.writeFullWorkspaceToDb(PCW.state, { syncMeta: meta });
 
-      renderAuthUi();
+      renderAuthUi(meta);
       PCW.writing.resetTransientState();
       PCW.graph.resetTransientState();
       PCW.switchView(PCW.state.ui.activeView || 'write');

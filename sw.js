@@ -1,4 +1,4 @@
-const CACHE_NAME = "pcw-cache-v5";
+const CACHE_NAME = "pcw-cache-v6";
 
 const APP_FILES = [
   "./",
@@ -18,8 +18,16 @@ const APP_FILES = [
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_FILES))
+    caches.open(CACHE_NAME).then(cache =>
+      Promise.all(
+        APP_FILES.map(url =>
+          fetch(url, { cache: "no-cache" }).then(response => {
+            if (!response.ok) throw new Error(`Failed to cache ${url}: ${response.status}`);
+            return cache.put(url, response);
+          })
+        )
+      )
+    )
   );
 
   self.skipWaiting();
@@ -50,7 +58,7 @@ self.addEventListener("fetch", event => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: "no-cache" })
       .then(response => {
         if (response.ok) {
           const copy = response.clone();
