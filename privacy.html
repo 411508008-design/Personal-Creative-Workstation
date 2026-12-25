@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>隱私權政策 / Privacy Policy — 個人創作工作站（PCW）</title>
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#000000">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --ink: #22262e;
+      --muted: #6c7380;
+      --line: #e2e5ea;
+      --blue: #3867d6;
+      --banner-bg: #eef3fe;
+      --banner-border: #c5d6fa;
+    }
+
+    body.theme-dark {
+      color-scheme: dark;
+      --bg: #12151b;
+      --surface: #1b2029;
+      --ink: #e5e9f0;
+      --muted: #98a2b3;
+      --line: #2e3645;
+      --blue: #5c8df6;
+      --banner-bg: #1c2944;
+      --banner-border: #314873;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.75 system-ui, -apple-system, "Microsoft JhengHei", "PingFang TC", sans-serif;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+    }
+
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 14px;
+    }
+
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    nav a:hover {
+      color: var(--ink);
+    }
+
+    main {
+      width: min(820px, 100%);
+      margin: 0 auto;
+      padding: 36px 24px 64px;
+    }
+
+    article {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 36px 32px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      line-height: 1.3;
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0 0 24px;
+    }
+
+    h2 {
+      margin: 28px 0 10px;
+      font-size: 18px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    p, li {
+      color: var(--ink);
+    }
+
+    ul {
+      padding-left: 22px;
+      margin: 8px 0 14px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92em;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+    }
+
+    .highlight {
+      background: var(--banner-bg);
+      border: 1px solid var(--banner-border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+
+    .divider {
+      border: 0;
+      border-top: 2px dashed var(--line);
+      margin: 36px 0;
+    }
+
+    a {
+      color: var(--blue);
+    }
+
+    @media (max-width: 600px) {
+      article {
+        padding: 24px 18px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./home.html">
+      <img src="./icons/icon-192.png" alt="PCW">
+      <span>個人創作工作站（PCW）</span>
+    </a>
+    <nav>
+      <a href="./home.html">首頁</a>
+      <a href="./index.html">開啟工作站</a>
+    </nav>
+  </header>
+
+  <main>
+    <article>
+      <h1>隱私權政策（Privacy Policy）</h1>
+      <p class="meta">最後更新日期：2026-12-26 · 適用服務：個人創作工作站（Personal Creative Workstation, PCW）</p>
+
+      <p>
+        歡迎使用「個人創作工作站（以下簡稱 PCW）」。本政策說明 PCW 如何存取、儲存、處理及保護您在使用本應用程式時的資料。
+      </p>
+
+      <h2>一、本地儲存與資料處理方式</h2>
+      <ul>
+        <li><strong>瀏覽器本地資料庫（IndexedDB）：</strong>PCW 預設將您建立的文件、資料夾、關聯圖節點與連線、以及介面偏好設定儲存在您裝置瀏覽器的本地 <code>IndexedDB</code>（與必要的 <code>localStorage</code>／<code>sessionStorage</code> 暫存）中，支援離線使用與不登入使用。</li>
+        <li><strong>選用雲端同步（Google Drive）：</strong>只有在您主動連結 Google 帳號並授權後，PCW 才會將上述創作資料同步備份至您個人的 Google Drive。</li>
+      </ul>
+
+      <h2>二、Firebase 服務的使用說明</h2>
+      <p>
+        本專案先前採用 Google Firebase 作為雲端驗證與資料同步服務，目前於遷移過渡期間仍保留一次性舊版資料匯入工具。若您曾使用舊版登入或主動執行「舊版 Firebase 匯入」，Firebase 相關服務可能處理以下資料：
+      </p>
+      <ul>
+        <li><strong>Firebase Authentication：</strong>用於驗證您的 Google 帳號身分識別碼（UID）、顯示名稱、電子郵件地址與頭像網址（由 Google 登入提供）。</li>
+        <li><strong>Cloud Firestore：</strong>僅在舊版同步與一次性資料匯入流程中，依使用者 UID 隔離存取該帳號既有的資料夾、文件、關聯圖、節點、連線與介面偏好設定，用於協助使用者完整備份與遷移至本地資料庫或新版同步架構。</li>
+      </ul>
+      <p>
+        在未觸發舊版 Firebase 匯入的情況下，新版預設工作流程不會主動將您的創作內容寫入 Firebase。
+      </p>
+
+      <h2>三、Google Drive API 權限範圍與用途</h2>
+      <p>
+        當您選擇連結 Google Drive 時，PCW 僅請求以下最小授權範圍：
+      </p>
+      <ul>
+        <li><code>https://www.googleapis.com/auth/drive.file</code></li>
+      </ul>
+      <p>
+        依據 Google 的權限定義，<code>drive.file</code> 允許應用程式存取<strong>由本應用程式建立、開啟，或經由使用者明確選取並授權給本應用程式的檔案</strong>（例如 PCW 為了跨裝置同步而建立的 <code>PCW_個人創作工作站</code> 相關資料夾與同步 JSON 檔案、以及透過該檔案讀取的歷史修訂版本）。此權限並不等於可存取您 Google Drive 中的所有私人檔案；PCW 不會存取未經您透過本應用程式建立或授權的檔案。
+      </p>
+      <p>
+        您授權後的 Google 帳號基本資訊（顯示名稱、電子郵件地址與頭像連結）僅用於在 PCW 頂部介面顯示目前連結的帳號狀態。
+      </p>
+
+      <h2>四、資料分享、販售與第三方使用</h2>
+      <ul>
+        <li>PCW <strong>不會</strong>將您的創作內容、文件、關聯圖或 Google 使用者資料出售、出租或用於廣告投放與數據分析追蹤。</li>
+        <li>除您主動使用的雲端同步服務（Google Drive）或舊版遷移服務（Firebase）之外，PCW 不會將您的資料傳送給其他第三方。</li>
+      </ul>
+
+      <div class="highlight">
+        <strong>Google API Limited Use 聲明：</strong><br>
+        PCW 對自 Google API 取得之資訊的使用與移轉至任何其他應用程式的行為，皆遵守
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>
+        （包含其中的 Limited Use 限制使用要求）。
+      </div>
+
+      <h2>五、解除授權、保留與刪除資料</h2>
+      <ul>
+        <li><strong>中斷連結：</strong>您隨時可以在 PCW 介面點擊「同步 ▾ → 中斷 Google Drive 連結」，撤銷本機權杖並停止雲端同步；既有本地資料仍保留在您的裝置中。</li>
+        <li><strong>撤銷 Google 授權：</strong>您也可以隨時前往 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google 帳戶的「第三方應用程式存取權」</a> 移除 PCW 的存取權限。</li>
+        <li><strong>刪除雲端與本地資料：</strong>您可直接於 Google Drive 中刪除 PCW 建立的同步資料夾與檔案；本地資料則可透過清除瀏覽器網站資料（IndexedDB / localStorage）移除。若您需要協助處理或刪除舊版 Firebase 中留存的帳號資料，請透過下方信箱與開發者聯繫。</li>
+      </ul>
+
+      <h2>六、政策變更與聯絡方式</h2>
+      <p>
+        若 PCW 的資料儲存方式、雲端同步服務或權限範圍有重大調整，我們將更新本頁內容與「最後更新日期」。如對本隱私權政策有任何疑問或資料刪除請求，請聯繫：
+      </p>
+      <p><strong>開發者聯絡信箱：</strong><a href="mailto:deepseafish077@gmail.com">deepseafish077@gmail.com</a></p>
+
+      <hr class="divider">
+
+      <h1>Privacy Policy (English Summary)</h1>
+      <p class="meta">Last updated: 2026-12-26 · Service: Personal Creative Workstation (PCW)</p>
+
+      <p>
+        Personal Creative Workstation ("PCW") is a creative writing and graph-mapping web application.
+        This policy describes how PCW accesses, stores, uses, and protects your data.
+      </p>
+
+      <ul>
+        <li><strong>Local Storage:</strong> By default, PCW stores your folders, documents, graphs, nodes, edges, and preferences locally in your browser's <code>IndexedDB</code> (with minimal <code>localStorage</code>/<code>sessionStorage</code> usage) so the app works offline and without signing in.</li>
+        <li><strong>Optional Google Drive Sync (<code>drive.file</code>):</strong> If you choose to connect Google Drive, PCW requests only the <code>https://www.googleapis.com/auth/drive.file</code> scope. This scope grants access only to files created by, opened by, or explicitly selected and authorized by you through the app (such as the sync files created by PCW and their revision history). Your basic Google profile (display name, email, and avatar URL) is used solely to show the connected account in the UI.</li>
+        <li><strong>Firebase Usage (Legacy / Transition):</strong> PCW previously used Firebase (Firebase Authentication and Cloud Firestore) for sign-in and cloud sync, and temporarily retains a one-time legacy import tool during migration. When used for legacy sign-in or import, Firebase processes your authentication identity (UID, display name, email, avatar) and your user-scoped folders, documents, graphs, nodes, edges, and preferences stored under your account path. The default new workflow does not actively write creative content to Firebase.</li>
+        <li><strong>No Selling or Advertising:</strong> PCW does not sell, rent, or share your content or Google user data for advertising or tracking.</li>
+        <li><strong>Revoking Access &amp; Deleting Data:</strong> You can disconnect Google Drive at any time inside PCW, revoke permissions at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Permissions</a>, delete sync files directly in Google Drive, or clear site data in your browser.</li>
+      </ul>
+
+      <div class="highlight">
+        <strong>Google API Limited Use Disclosure:</strong><br>
+        PCW's use and transfer to any other app of information received from Google APIs will adhere to the
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>,
+        including the Limited Use requirements.
+      </div>
+
+      <p><strong>Developer Contact:</strong> <a href="mailto:deepseafish077@gmail.com">deepseafish077@gmail.com</a></p>
+    </article>
+  </main>
+
+  <script>
+    try {
+      if (localStorage.getItem('pcw_theme') === 'dark') {
+        document.body.classList.add('theme-dark');
+      }
+    } catch (_) {}
+  </script>
+</body>
+</html>
