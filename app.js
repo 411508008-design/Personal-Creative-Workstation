@@ -8,6 +8,8 @@
   let activeDialogCancel = null;
   let activeDialogExtra = null;
   let activeDialogFields = [];
+  let contextMenuOpenedAt = 0;
+  let contextMenuPointerArmed = false;
 
   function cacheElements() {
     els.writeView = document.getElementById('writeView');
@@ -16,6 +18,13 @@
     els.btnToggleDrawer = document.getElementById('btnToggleDrawer');
     els.drawerBackdrop = document.getElementById('drawerBackdrop');
     els.btnThemeToggle = document.getElementById('btnThemeToggle');
+    els.btnBackupMenu = document.getElementById('btnBackupMenu');
+    els.backupFileInput = document.getElementById('backupFileInput');
+
+    els.upgradeNoticeBanner = document.getElementById('upgradeNoticeBanner');
+    els.btnUpgradeExport = document.getElementById('btnUpgradeExport');
+    els.btnUpgradeMigrate = document.getElementById('btnUpgradeMigrate');
+    els.btnUpgradeDismiss = document.getElementById('btnUpgradeDismiss');
 
     els.contextMenu = document.getElementById('contextMenu');
 
@@ -60,11 +69,15 @@
     if (!els.contextMenu) return;
     els.contextMenu.hidden = true;
     els.contextMenu.innerHTML = '';
+    contextMenuPointerArmed = false;
   }
 
   function openContextMenu(clientX, clientY, items) {
     closeContextMenu();
     if (!items || items.length === 0) return;
+
+    contextMenuOpenedAt = Date.now();
+    contextMenuPointerArmed = false;
 
     items.forEach((item) => {
       if (item.divider) {
@@ -77,6 +90,11 @@
       btn.textContent = item.label;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        // 避免手機長按放開手指時產生的合成 click 誤觸剛彈出的選單按鈕
+        if (e.detail !== 0 && !contextMenuPointerArmed && Date.now() - contextMenuOpenedAt < 900) {
+          e.preventDefault();
+          return;
+        }
         closeContextMenu();
         if (item.onClick) item.onClick();
       });
@@ -134,6 +152,32 @@
     let firstInput = null;
 
     activeDialogFields.forEach((field) => {
+      if (field.type === 'custom') {
+        const wrap = document.createElement('div');
+        wrap.className = 'field field-custom';
+        if (field.label) {
+          const titleEl = document.createElement('div');
+          titleEl.className = 'field-custom-label';
+          titleEl.textContent = field.label;
+          wrap.appendChild(titleEl);
+        }
+        const hiddenInput = document.createElement('input');
+        hiddenInput.type = 'hidden';
+        hiddenInput.value = field.value != null ? String(field.value) : '';
+        hiddenInput.dataset.fieldName = field.name;
+        wrap.appendChild(hiddenInput);
+        if (typeof field.render === 'function') {
+          field.render(wrap, hiddenInput, {
+            clearError() {
+              els.dialogError.hidden = true;
+              els.dialogError.textContent = '';
+            },
+          });
+        }
+        els.dialogFields.appendChild(wrap);
+        return;
+      }
+
       const label = document.createElement('label');
       label.className = 'field';
       label.textContent = field.label || '';
@@ -212,6 +256,36 @@
       });
     }
 
+    if (els.btnBackupMenu) {
+      els.btnBackupMenu.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rect = els.btnBackupMenu.getBoundingClientRect();
+        openBackupContextMenu(rect.right, rect.bottom + 4);
+      });
+    }
+
+    if (els.backupFileInput) {
+      els.backupFileInput.addEventListener('change', handleBackupFileSelected);
+    }
+
+    if (els.btnUpgradeExport) {
+      els.btnUpgradeExport.addEventListener('click', () => {
+        PCW.storage.exportJsonBackup('pcw-backup');
+      });
+    }
+
+    if (els.btnUpgradeMigrate) {
+      els.btnUpgradeMigrate.addEventListener('click', () => {
+        startLegacyFirebaseMigration();
+      });
+    }
+
+    if (els.btnUpgradeDismiss) {
+      els.btnUpgradeDismiss.addEventListener('click', () => {
+        hideUpgradeBanner(true);
+      });
+    }
+
     els.tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
         closeDrawer();
@@ -233,9 +307,9 @@
         const input = els.dialogFields.querySelector(`[data-field-name="${field.name}"]`);
         const val = input ? input.value : '';
         if (field.required && !val.trim()) {
-          els.dialogError.textContent = `請輸入${field.label || '內容'}`;
+          els.dialogError.textContent = field.requiredMessage || `請輸入${field.label || '內容'}`;
           els.dialogError.hidden = false;
-          if (input) input.focus();
+          if (input && input.type !== 'hidden') input.focus();
           return;
         }
         values[field.name] = val;
@@ -246,13 +320,27 @@
       if (callback) callback(values);
     });
 
+    els.contextMenu.addEventListener('pointerdown', () => {
+      contextMenuPointerArmed = true;
+    });
+
     document.addEventListener('pointerdown', (e) => {
       if (!els.contextMenu.hidden && !els.contextMenu.contains(e.target)) {
         closeContextMenu();
       }
     });
 
-    global.addEventListener('resize', closeContextMenu);
+    global.addEventListener('resize', () => {
+      closeContextMenu();
+      if (global.matchMedia && global.matchMedia('(max-width: 768px)').matches) {
+        if (document.body.classList.contains('focus-mode') && PCW.writing && PCW.writing.toggleFocusMode) {
+          PCW.writing.toggleFocusMode(false);
+        }
+        if (document.body.classList.contains('graph-focus-mode') && PCW.graph && PCW.graph.toggleFocusMode) {
+          PCW.graph.toggleFocusMode(false);
+        }
+      }
+    });
 
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
@@ -266,21 +354,174 @@
       }
       if (document.body.classList.contains('focus-mode') && PCW.writing) {
         PCW.writing.toggleFocusMode(false);
+        return;
+      }
+      if (document.body.classList.contains('graph-focus-mode') && PCW.graph && PCW.graph.toggleFocusMode) {
+        PCW.graph.toggleFocusMode(false);
       }
     });
 
     global.addEventListener('beforeunload', () => {
-      PCW.saveStateNow();
+      PCW.flushPendingLocalSave();
     });
   }
 
+  const loadedScripts = new Map();
+
+  function loadScriptOnce(src) {
+    if (loadedScripts.has(src)) return loadedScripts.get(src);
+    const p = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        loadedScripts.delete(src);
+        reject(new Error(`無法載入腳本：${src}`));
+      };
+      document.head.appendChild(s);
+    });
+    loadedScripts.set(src, p);
+    return p;
+  }
+
+  async function startLegacyFirebaseMigration() {
+    try {
+      await loadScriptOnce('firebase-config.js').catch(() => {});
+      await loadScriptOnce('legacy-firebase-migrate.js');
+      if (typeof PCW.runOneTimeFirebaseMigration === 'function') {
+        await PCW.runOneTimeFirebaseMigration();
+      }
+    } catch (_) {
+      openDialog({
+        title: '舊版 Firebase 遷移模組已移除',
+        message: '目前專案已移除舊版 Firebase 遷移檔案。若您有先前匯出的 .json 備份檔，請使用「匯入 JSON 備份檔」還原資料。',
+        confirmText: '知道了',
+        hideCancel: true,
+      });
+    }
+  }
+
+  async function promptRestoreLocalSnapshot() {
+    const list = await PCW.storage.listBackupSnapshots();
+    if (!list || list.length === 0) {
+      openDialog({
+        title: '尚無本機自動快照',
+        message: '系統會在跨裝置合併、匯入備份或歷史版本回檔前自動建立本機安全快照。目前尚無快照紀錄。',
+        confirmText: '知道了',
+        hideCancel: true,
+      });
+      return;
+    }
+
+    const options = list.map((snap) => ({
+      value: snap.id,
+      label: `${PCW.formatTime(snap.createdAt)} · ${snap.reason}（${snap.summary}）`,
+    }));
+
+    openDialog({
+      title: '還原本機備份快照',
+      message: '選擇要還原的本機快照（還原前會先將目前狀態另存為新快照，避免誤操作）：',
+      fields: [{ name: 'backupId', label: '可用快照清單', type: 'select', value: options[0].value, options }],
+      confirmText: '還原此快照',
+      onConfirm: async (values) => {
+        if (!values.backupId) return;
+        const ok = await PCW.storage.restoreBackupSnapshot(values.backupId);
+        if (ok) {
+          PCW.writing.refresh();
+          PCW.graph.refresh();
+          PCW.setStatus('已還原本機快照', false);
+        }
+      },
+    });
+  }
+
+  function handleBackupFileSelected(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        const candidate = parsed && parsed.data ? parsed.data : parsed;
+        if (!candidate || typeof candidate !== 'object') {
+          throw new Error('INVALID_FORMAT');
+        }
+        const normalized = PCW.normalizeState(candidate);
+        openDialog({
+          title: '匯入 JSON 備份檔',
+          message:
+            `備份檔「${file.name}」包含 ${normalized.documents.length} 篇文件、${normalized.folders.length} 個資料夾與 ${normalized.graphs.length} 張關聯圖。\n請選擇匯入方式（匯入前會自動建立目前狀態的本機快照）：`,
+          confirmText: '合併至目前資料',
+          extraActionText: '完全取代目前資料',
+          extraActionDanger: true,
+          onConfirm: async () => {
+            await PCW.storage.createBackupSnapshot('匯入 JSON 備份合併前快照');
+            await PCW.storage.replaceOrMergeWorkspace(normalized, 'merge');
+            PCW.writing.refresh();
+            PCW.graph.refresh();
+            PCW.setStatus('已匯入並合併備份', false);
+          },
+          onExtraAction: async () => {
+            await PCW.storage.createBackupSnapshot('匯入 JSON 備份取代前快照');
+            await PCW.storage.replaceOrMergeWorkspace(normalized, 'replace');
+            PCW.writing.refresh();
+            PCW.graph.refresh();
+            PCW.setStatus('已載入備份資料', false);
+          },
+        });
+      } catch (err) {
+        console.error('解析備份檔失敗：', err);
+        openDialog({
+          title: '備份檔格式錯誤',
+          message: '無法讀取此 JSON 檔案，請確認選擇的是由 PCW 匯出的備份檔。',
+          confirmText: '知道了',
+          hideCancel: true,
+        });
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function openBackupContextMenu(x, y) {
+    openContextMenu(x, y, [
+      { label: '匯出完整 JSON 備份檔', onClick: () => PCW.storage.exportJsonBackup('pcw-backup') },
+      { label: '匯入 JSON 備份檔…', onClick: () => els.backupFileInput && els.backupFileInput.click() },
+      { label: '還原本機自動快照…', onClick: () => promptRestoreLocalSnapshot() },
+      { divider: true },
+      { label: '從舊版 Firebase 一次性備份並遷移…', onClick: () => startLegacyFirebaseMigration() },
+    ]);
+  }
+
+  function hideUpgradeBanner(persistDismiss) {
+    if (els.upgradeNoticeBanner) {
+      els.upgradeNoticeBanner.hidden = true;
+    }
+    if (persistDismiss && PCW.storage && PCW.storage.saveAppMeta) {
+      PCW.storage.saveAppMeta({ upgradeNoticeDismissed: true });
+    }
+  }
+
   const THEME_KEY = 'pcw_theme';
+  const SUN_ICON_SVG =
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="4.5"></circle>' +
+    '<path d="M12 2.2v2.4M12 19.4v2.4M4.93 4.93l1.7 1.7M17.37 17.37l1.7 1.7M2.2 12h2.4M19.4 12h2.4M4.93 19.07l1.7-1.7M17.37 6.63l1.7-1.7"></path>' +
+    '</svg>';
+  const MOON_ICON_SVG =
+    '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path>' +
+    '</svg>';
 
   function applyTheme(isDark) {
     document.body.classList.toggle('theme-dark', isDark);
     if (els.btnThemeToggle) {
-      els.btnThemeToggle.textContent = isDark ? '☀️' : '🌙';
-      els.btnThemeToggle.title = isDark ? '切換為亮色模式' : '切換為深色模式';
+      els.btnThemeToggle.innerHTML = isDark ? MOON_ICON_SVG : SUN_ICON_SVG;
+      const label = isDark ? '黑色模式（點擊切換為亮色模式）' : '亮色模式（點擊切換為黑色模式）';
+      els.btnThemeToggle.title = label;
+      els.btnThemeToggle.setAttribute('aria-label', label);
     }
     try {
       global.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
@@ -300,16 +541,24 @@
     if (els.drawerBackdrop) els.drawerBackdrop.hidden = true;
   }
 
-  function init() {
+  async function init() {
     cacheElements();
     loadTheme();
     bindEvents();
+    await PCW.initStorage();
     PCW.writing.init();
     PCW.graph.init();
     switchView(PCW.state.ui.activeView || 'write');
-    PCW.setStatus('已儲存', false);
+
+    const appMeta = PCW.storage.getAppMeta();
+    if (els.upgradeNoticeBanner && appMeta.hadLegacyData && !appMeta.upgradeNoticeDismissed) {
+      els.upgradeNoticeBanner.hidden = false;
+    }
+
     if (PCW.sync && PCW.sync.init) {
-      PCW.sync.init();
+      await PCW.sync.init();
+    } else {
+      PCW.setStatus('已儲存（本機）', false);
     }
   }
 
@@ -318,6 +567,7 @@
   PCW.openContextMenu = openContextMenu;
   PCW.closeContextMenu = closeContextMenu;
   PCW.openDialog = openDialog;
+  PCW.hideUpgradeBanner = () => hideUpgradeBanner(true);
   PCW.openDocumentInWriting = function (docId) {
     switchView('write');
     PCW.writing.openDocument(docId);

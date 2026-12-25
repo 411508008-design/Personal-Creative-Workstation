@@ -17,6 +17,24 @@
   let activeDrag = null;
   let activePan = null;
   let longPressTimer = null;
+  const activeTouches = new Map();
+  let multiTouchGesture = false;
+  let pinchState = null;
+  let inspectorShieldUntil = 0;
+  let inspectorShieldTimer = null;
+  let inspectorPointerArmed = false;
+
+  function armInspectorShield(durationMs) {
+    if (!els.inspector) return;
+    inspectorPointerArmed = false;
+    inspectorShieldUntil = performance.now() + durationMs;
+    els.inspector.classList.add('is-touch-shielded');
+    if (inspectorShieldTimer) clearTimeout(inspectorShieldTimer);
+    inspectorShieldTimer = setTimeout(() => {
+      inspectorShieldTimer = null;
+      if (els.inspector) els.inspector.classList.remove('is-touch-shielded');
+    }, durationMs);
+  }
 
   function cacheElements() {
     els.graphList = document.getElementById('graphList');
@@ -182,7 +200,10 @@
     }
   }
 
-  function setSelection(type, id) {
+  function setSelection(type, id, options) {
+    const prevHidden = els.inspector ? els.inspector.hidden : true;
+    const prevType = selection.type;
+    const prevId = selection.id;
     selection = type && id ? { type, id } : { type: null, id: null };
     nodeDomMap.forEach((el, nodeId) => {
       el.classList.toggle('is-selected', selection.type === 'node' && selection.id === nodeId);
@@ -191,6 +212,16 @@
       dom.group.classList.toggle('is-selected', selection.type === 'edge' && selection.id === edgeId);
     });
     renderInspector();
+
+    const nowVisible = els.inspector && !els.inspector.hidden;
+    const changedTarget = prevHidden || prevType !== selection.type || prevId !== selection.id;
+    if (nowVisible && changedTarget) {
+      if (options && options.pointerType === 'touch') {
+        armInspectorShield(280);
+      } else {
+        inspectorPointerArmed = false;
+      }
+    }
   }
 
   function renderInspector() {
@@ -508,7 +539,9 @@
     kind.className = `node-kind ${placedNode.type === 'document' ? 'node-kind-doc' : ''}`;
     if (placedNode.type === 'document') {
       const linkedDoc = PCW.state.documents.find((d) => d.id === placedNode.documentId);
-      kind.innerHTML = `<span>▤ 文件節點</span><span>${linkedDoc ? '雙擊開啟' : '文件已刪除'}</span>`;
+      kind.innerHTML = linkedDoc
+        ? '<span>▤ 文件節點</span>'
+        : '<span>▤ 文件節點</span><span>文件已刪除</span>';
     } else {
       kind.innerHTML = '<span>◇ 獨立節點</span>';
     }
@@ -552,32 +585,73 @@
 
     g.append(hitPath, path, labelBg, labelText);
 
-    const onSelectEdge = (e) => {
+    let edgeTapState = null;
+
+    const onEdgePointerDown = (e) => {
       e.stopPropagation();
-      if (e.button === 2) return;
-      setSelection('edge', edge.id);
+      if (e.button !== 0 || multiTouchGesture) return;
+      edgeTapState = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        longPressed: false,
+      };
+      if (e.pointerType === 'touch') {
+        scheduleLongPress(e.clientX, e.clientY, (cx, cy) => {
+          if (edgeTapState) edgeTapState.longPressed = true;
+          openEdgeMenu(edge.id, cx, cy);
+        });
+      }
+    };
+
+    const onEdgePointerMove = (e) => {
+      if (!edgeTapState || edgeTapState.pointerId !== e.pointerId) return;
+      const slop = e.pointerType === 'touch' ? 10 : 6;
+      if (Math.hypot(e.clientX - edgeTapState.startX, e.clientY - edgeTapState.startY) > slop) {
+        cancelLongPress();
+        edgeTapState = null;
+      }
+    };
+
+    const onEdgePointerUp = (e) => {
+      cancelLongPress();
+      if (!edgeTapState || edgeTapState.pointerId !== e.pointerId) return;
+      const wasLongPress = edgeTapState.longPressed;
+      edgeTapState = null;
+      if (wasLongPress || multiTouchGesture) return;
+      e.stopPropagation();
+      setSelection('edge', edge.id, { pointerType: e.pointerType });
+    };
+
+    const onEdgePointerCancel = (e) => {
+      cancelLongPress();
+      if (edgeTapState && edgeTapState.pointerId === e.pointerId) {
+        edgeTapState = null;
+      }
     };
 
     const onEdgeContext = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      cancelLongPress();
+      if (e.pointerType === 'touch' || (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents)) {
+        return;
+      }
       setSelection('edge', edge.id);
       openEdgeMenu(edge.id, e.clientX, e.clientY);
     };
 
-    hitPath.addEventListener('pointerdown', onSelectEdge);
-    labelBg.addEventListener('pointerdown', onSelectEdge);
-    hitPath.addEventListener('contextmenu', onEdgeContext);
-    labelBg.addEventListener('contextmenu', onEdgeContext);
-    hitPath.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      const targetEdge = PCW.state.edges.find((item) => item.id === edge.id);
-      if (targetEdge) promptEditEdge(targetEdge);
-    });
-    labelBg.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      const targetEdge = PCW.state.edges.find((item) => item.id === edge.id);
-      if (targetEdge) promptEditEdge(targetEdge);
+    [hitPath, labelBg].forEach((targetEl) => {
+      targetEl.addEventListener('pointerdown', onEdgePointerDown);
+      targetEl.addEventListener('pointermove', onEdgePointerMove);
+      targetEl.addEventListener('pointerup', onEdgePointerUp);
+      targetEl.addEventListener('pointercancel', onEdgePointerCancel);
+      targetEl.addEventListener('contextmenu', onEdgeContext);
+      targetEl.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const targetEdge = PCW.state.edges.find((item) => item.id === edge.id);
+        if (targetEdge) promptEditEdge(targetEdge);
+      });
     });
 
     return { group: g, hitPath, path, labelBg, labelText };
@@ -600,46 +674,78 @@
     }
   }
 
+  function abortActiveNodeDrag(revertPosition) {
+    if (!activeDrag) return;
+    const drag = activeDrag;
+    activeDrag = null;
+    const nodeEl = nodeDomMap.get(drag.nodeId);
+    if (nodeEl) {
+      nodeEl.classList.remove('is-dragging');
+      try {
+        if (nodeEl.hasPointerCapture(drag.pointerId)) {
+          nodeEl.releasePointerCapture(drag.pointerId);
+        }
+      } catch (_) {}
+    }
+    if (revertPosition && drag.moved) {
+      const graph = getActiveGraph();
+      const gn = graph && graph.id === drag.graphId ? getGraphNodeRecord(graph.id, drag.nodeId) : null;
+      if (gn && nodeEl) {
+        gn.x = drag.startX;
+        gn.y = drag.startY;
+        nodeEl.style.left = `${gn.x}px`;
+        nodeEl.style.top = `${gn.y}px`;
+        updateEdgesForNode(graph, drag.nodeId);
+      }
+    }
+  }
+
+  function handleNodeTapInLinkMode(nodeId) {
+    if (!linkSourceNodeId) {
+      enterLinkMode(nodeId);
+    } else if (linkSourceNodeId === nodeId) {
+      clearLinkMode();
+    } else {
+      const fromId = linkSourceNodeId;
+      const toId = nodeId;
+      clearLinkMode();
+      promptCreateEdge(fromId, toId);
+    }
+  }
+
   function bindNodeEvents(el, nodeId) {
     el.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
-      if (e.button === 2) return;
+      if (e.button !== 0) return;
+      if (multiTouchGesture || activeTouches.size > 1) return;
 
       const graph = getActiveGraph();
       const gn = graph ? getGraphNodeRecord(graph.id, nodeId) : null;
       if (!graph || !gn) return;
 
-      if (els.viewport.classList.contains('is-linking')) {
-        if (!linkSourceNodeId) {
-          enterLinkMode(nodeId);
-        } else if (linkSourceNodeId === nodeId) {
-          clearLinkMode();
-        } else {
-          const fromId = linkSourceNodeId;
-          const toId = nodeId;
-          clearLinkMode();
-          promptCreateEdge(fromId, toId);
-        }
-        return;
-      }
-
-      if (e.pointerType === 'touch') {
-        scheduleLongPress(e.clientX, e.clientY, (cx, cy) => {
-          el.classList.remove('is-dragging');
-          openNodeMenu(nodeId, cx, cy);
-        });
-      }
-
       activeDrag = {
         nodeId,
         graphId: graph.id,
         pointerId: e.pointerId,
+        pointerType: e.pointerType,
         startClientX: e.clientX,
         startClientY: e.clientY,
         startX: gn.x,
         startY: gn.y,
         moved: false,
+        longPressed: false,
       };
+
+      if (e.pointerType === 'touch' && !els.viewport.classList.contains('is-linking')) {
+        scheduleLongPress(e.clientX, e.clientY, (cx, cy) => {
+          if (activeDrag && activeDrag.nodeId === nodeId) {
+            activeDrag.longPressed = true;
+            abortActiveNodeDrag(true);
+          }
+          openNodeMenu(nodeId, cx, cy);
+        });
+      }
+
       try {
         el.setPointerCapture(e.pointerId);
       } catch (_) {}
@@ -647,10 +753,15 @@
 
     el.addEventListener('pointermove', (e) => {
       if (!activeDrag || activeDrag.nodeId !== nodeId || activeDrag.pointerId !== e.pointerId) return;
+      if (multiTouchGesture) {
+        cancelLongPress();
+        abortActiveNodeDrag(true);
+        return;
+      }
       const dxScreen = e.clientX - activeDrag.startClientX;
       const dyScreen = e.clientY - activeDrag.startClientY;
-      // 移動超過 6px 才判定為拖曳，避免手機輕觸就被資訊欄遮擋
-      if (!activeDrag.moved && Math.hypot(dxScreen, dyScreen) < 6) return;
+      const dragThreshold = e.pointerType === 'touch' ? 10 : 6;
+      if (!activeDrag.moved && Math.hypot(dxScreen, dyScreen) < dragThreshold) return;
 
       cancelLongPress();
       activeDrag.moved = true;
@@ -663,13 +774,37 @@
 
       gn.x = Math.round(activeDrag.startX + dxScreen / graph.zoom);
       gn.y = Math.round(activeDrag.startY + dyScreen / graph.zoom);
-      gn.updatedAt = Date.now();
+      gn.updatedAt = PCW.nextTimestamp();
       el.style.left = `${gn.x}px`;
       el.style.top = `${gn.y}px`;
       updateEdgesForNode(graph, nodeId);
     });
 
-    const finishDrag = (e) => {
+    el.addEventListener('pointerup', (e) => {
+      cancelLongPress();
+      if (!activeDrag || activeDrag.nodeId !== nodeId || activeDrag.pointerId !== e.pointerId) return;
+      const didMove = activeDrag.moved;
+      const wasLongPressed = activeDrag.longPressed;
+      activeDrag = null;
+      el.classList.remove('is-dragging');
+      try {
+        if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+
+      if (wasLongPressed || multiTouchGesture) return;
+
+      if (didMove) {
+        // 拖曳節點：只移動節點，不額外切換選取或開啟面板
+        PCW.saveStateNow({ reason: 'graphNodeMove' });
+      } else if (els.viewport.classList.contains('is-linking')) {
+        handleNodeTapInLinkMode(nodeId);
+      } else {
+        // 單擊節點：只選取節點並顯示詳細資訊
+        setSelection('node', nodeId, { pointerType: e.pointerType });
+      }
+    });
+
+    el.addEventListener('pointercancel', (e) => {
       cancelLongPress();
       if (!activeDrag || activeDrag.nodeId !== nodeId || activeDrag.pointerId !== e.pointerId) return;
       const didMove = activeDrag.moved;
@@ -678,29 +813,21 @@
       try {
         if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       } catch (_) {}
-      if (didMove) {
+      if (didMove && !multiTouchGesture) {
         PCW.saveStateNow({ reason: 'graphNodeMove' });
-      } else {
-        // 僅在原地輕點（沒有拖曳）時才開啟右側資訊欄
-        setSelection('node', nodeId);
       }
-    };
-
-    el.addEventListener('pointerup', finishDrag);
-    el.addEventListener('pointercancel', finishDrag);
+    });
 
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      cancelLongPress();
+      // 觸控長按已由長按計時器開啟選單，避免瀏覽器原生觸控 contextmenu 重複觸發並強制開啟右側面板
+      if (e.pointerType === 'touch' || (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents)) {
+        return;
+      }
       setSelection('node', nodeId);
       openNodeMenu(nodeId, e.clientX, e.clientY);
-    });
-
-    el.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      const node = PCW.state.nodes.find((n) => n.id === nodeId);
-      if (!node || node.type !== 'document') return;
-      openLinkedDocument(node);
     });
   }
 
@@ -785,7 +912,7 @@
     const graph = PCW.state.graphs.find((g) => g.id === graphId);
     if (!graph) return;
     PCW.state.ui.activeGraphId = graph.id;
-    PCW.state.ui.updatedAt = Date.now();
+    PCW.state.ui.updatedAt = PCW.nextTimestamp();
     clearLinkMode();
     setSelection(null, null);
     PCW.saveStateSilent();
@@ -801,7 +928,7 @@
       ],
       confirmText: '建立',
       onConfirm: (values) => {
-        const now = Date.now();
+        const now = PCW.nextTimestamp();
         const graph = {
           id: PCW.uid('graph'),
           title: values.title.trim(),
@@ -833,7 +960,7 @@
         PCW.state.graphNodes = PCW.state.graphNodes.filter((gn) => gn.graphId !== graph.id);
         PCW.state.edges = PCW.state.edges.filter((e) => e.graphId !== graph.id);
         PCW.state.ui.activeGraphId = PCW.state.graphs[0]?.id || null;
-        PCW.state.ui.updatedAt = Date.now();
+        PCW.state.ui.updatedAt = PCW.nextTimestamp();
         clearLinkMode();
         setSelection(null, null);
         PCW.saveStateNow();
@@ -860,6 +987,186 @@
     return { x, y };
   }
 
+  function renderDocumentTreePicker(container, hiddenInput, helpers) {
+    const allFolders = Array.isArray(PCW.state.folders) ? PCW.state.folders : [];
+    const allDocs = Array.isArray(PCW.state.documents) ? PCW.state.documents : [];
+    const folderMap = new Map(allFolders.map((f) => [f.id, f]));
+
+    function reachesRoot(folderId) {
+      let cur = folderId;
+      const seen = new Set();
+      while (cur) {
+        if (seen.has(cur)) return false;
+        seen.add(cur);
+        const f = folderMap.get(cur);
+        if (!f) return true;
+        cur = f.parentId || null;
+      }
+      return true;
+    }
+
+    function getNormalizedParentId(folder) {
+      if (!folder.parentId || !folderMap.has(folder.parentId) || folder.parentId === folder.id) {
+        return null;
+      }
+      return reachesRoot(folder.id) ? folder.parentId : null;
+    }
+
+    function getNormalizedDocFolderId(doc) {
+      return doc.folderId && folderMap.has(doc.folderId) ? doc.folderId : null;
+    }
+
+    function getFolderBreadcrumb(folderId) {
+      if (!folderId || !folderMap.has(folderId)) return '根目錄';
+      const parts = [];
+      let cur = folderId;
+      const guard = new Set();
+      while (cur && !guard.has(cur)) {
+        guard.add(cur);
+        const f = folderMap.get(cur);
+        if (!f) break;
+        parts.unshift(f.name || '未命名資料夾');
+        cur = f.parentId && folderMap.has(f.parentId) ? f.parentId : null;
+      }
+      return parts.length > 0 ? parts.join(' ／ ') : '根目錄';
+    }
+
+    function sortFolders(list) {
+      return list
+        .slice()
+        .sort((a, b) =>
+          (a.name || '').localeCompare(b.name || '', 'zh-Hant', { numeric: true, sensitivity: 'base' })
+        );
+    }
+
+    function sortDocs(list) {
+      return list
+        .slice()
+        .sort((a, b) =>
+          (a.title || '未命名文件').localeCompare(b.title || '未命名文件', 'zh-Hant', {
+            numeric: true,
+            sensitivity: 'base',
+          })
+        );
+    }
+
+    const expandedFolderIds = new Set();
+    let selectedDocId = hiddenInput.value || '';
+
+    const hintEl = document.createElement('div');
+    hintEl.className = 'doc-picker-hint';
+    hintEl.textContent = '點擊資料夾可逐層展開內容，再點選要加入的文件：';
+
+    const treeBox = document.createElement('div');
+    treeBox.className = 'doc-picker-tree';
+    treeBox.setAttribute('role', 'tree');
+
+    const selectionBar = document.createElement('div');
+    selectionBar.className = 'doc-picker-selection';
+
+    function updateSelectionBar() {
+      const doc = allDocs.find((d) => d.id === selectedDocId);
+      if (!doc) {
+        selectionBar.classList.remove('has-selection');
+        selectionBar.textContent = '目前尚未選擇文件';
+        return;
+      }
+      const folderPath = getFolderBreadcrumb(getNormalizedDocFolderId(doc));
+      const docTitle = doc.title || '未命名文件';
+      selectionBar.classList.add('has-selection');
+      selectionBar.textContent = `已選擇：${folderPath} ／ ${docTitle}`;
+    }
+
+    function renderLevel(parentId, parentEl, depth, ancestors) {
+      const childFolders = sortFolders(allFolders.filter((f) => getNormalizedParentId(f) === parentId));
+      const childDocs = sortDocs(allDocs.filter((d) => getNormalizedDocFolderId(d) === parentId));
+
+      if (depth > 0 && childFolders.length === 0 && childDocs.length === 0) {
+        const emptyRow = document.createElement('div');
+        emptyRow.className = 'doc-picker-empty';
+        emptyRow.style.paddingLeft = `${12 + depth * 18}px`;
+        emptyRow.textContent = '（此資料夾尚無內容）';
+        parentEl.appendChild(emptyRow);
+        return;
+      }
+
+      childFolders.forEach((folder) => {
+        if (ancestors.has(folder.id)) return;
+        const isExpanded = expandedFolderIds.has(folder.id);
+        const subFolderCount = allFolders.filter((f) => getNormalizedParentId(f) === folder.id).length;
+        const subDocCount = allDocs.filter((d) => getNormalizedDocFolderId(d) === folder.id).length;
+        const metaParts = [];
+        if (subFolderCount > 0) metaParts.push(`${subFolderCount} 資料夾`);
+        if (subDocCount > 0) metaParts.push(`${subDocCount} 文件`);
+        const metaText = metaParts.length > 0 ? metaParts.join(' · ') : '空';
+
+        const folderBtn = document.createElement('button');
+        folderBtn.type = 'button';
+        folderBtn.className = `doc-picker-row doc-picker-folder ${isExpanded ? 'is-expanded' : ''}`;
+        folderBtn.style.paddingLeft = `${8 + depth * 18}px`;
+        folderBtn.setAttribute('aria-expanded', String(isExpanded));
+        folderBtn.innerHTML =
+          `<span class="doc-picker-chevron">${isExpanded ? '▾' : '▸'}</span>` +
+          `<span class="doc-picker-icon">📁</span>` +
+          `<span class="doc-picker-folder-name">${PCW.escapeHtml(folder.name || '未命名資料夾')}</span>` +
+          `<span class="doc-picker-meta">${PCW.escapeHtml(metaText)}</span>`;
+
+        folderBtn.addEventListener('click', () => {
+          if (expandedFolderIds.has(folder.id)) {
+            expandedFolderIds.delete(folder.id);
+          } else {
+            expandedFolderIds.add(folder.id);
+          }
+          renderPickerTree();
+        });
+
+        parentEl.appendChild(folderBtn);
+
+        if (isExpanded) {
+          const nextAncestors = new Set(ancestors);
+          nextAncestors.add(folder.id);
+          renderLevel(folder.id, parentEl, depth + 1, nextAncestors);
+        }
+      });
+
+      childDocs.forEach((doc) => {
+        const isSelected = doc.id === selectedDocId;
+        const folderPath = getFolderBreadcrumb(getNormalizedDocFolderId(doc));
+        const docBtn = document.createElement('button');
+        docBtn.type = 'button';
+        docBtn.className = `doc-picker-row doc-picker-doc ${isSelected ? 'is-selected' : ''}`;
+        docBtn.style.paddingLeft = `${8 + depth * 18}px`;
+        docBtn.innerHTML =
+          `<span class="doc-picker-chevron"></span>` +
+          `<span class="doc-picker-icon">▤</span>` +
+          `<span class="doc-picker-doc-body">` +
+          `<span class="doc-picker-doc-title">${PCW.escapeHtml(doc.title || '未命名文件')}</span>` +
+          `<span class="doc-picker-doc-path">所屬資料夾：${PCW.escapeHtml(folderPath)}</span>` +
+          `</span>`;
+
+        docBtn.addEventListener('click', () => {
+          selectedDocId = doc.id;
+          hiddenInput.value = doc.id;
+          if (helpers && helpers.clearError) helpers.clearError();
+          renderPickerTree();
+          updateSelectionBar();
+        });
+
+        parentEl.appendChild(docBtn);
+      });
+    }
+
+    function renderPickerTree() {
+      const prevScroll = treeBox.scrollTop;
+      treeBox.innerHTML = '';
+      renderLevel(null, treeBox, 0, new Set());
+      treeBox.scrollTop = prevScroll;
+    }
+
+    renderPickerTree();
+    updateSelectionBar();
+    container.append(hintEl, treeBox, selectionBar);
+  }
   function addNodeAt(type, worldPos) {
     const graph = getActiveGraph();
     if (!graph) return;
@@ -880,7 +1187,7 @@
         ],
         confirmText: '新增',
         onConfirm: (values) => {
-          const now = Date.now();
+          const now = PCW.nextTimestamp();
           const node = {
             id: PCW.uid('node'),
             type: 'independent',
@@ -943,7 +1250,7 @@
             nodeId: target.id,
             x,
             y,
-            updatedAt: Date.now(),
+            updatedAt: PCW.nextTimestamp(),
           };
           PCW.state.graphNodes.push(graphNode);
           PCW.saveStateNow();
@@ -964,22 +1271,25 @@
       return;
     }
 
-    const docOptions = PCW.state.documents.map((doc) => ({
-      value: doc.id,
-      label: doc.title || '未命名文件',
-    }));
-
     PCW.openDialog({
       title: '新增文件節點',
       fields: [
-        { name: 'documentId', label: '選擇關聯文件', type: 'select', value: docOptions[0].value, options: docOptions },
+        {
+          name: 'documentId',
+          label: '選擇關聯文件',
+          type: 'custom',
+          value: '',
+          required: true,
+          requiredMessage: '請先點選一份要加入關聯圖的文件',
+          render: renderDocumentTreePicker,
+        },
         { name: 'color', label: '節點顏色', type: 'color', value: '#7c5cbf' },
       ],
       confirmText: '加入畫布',
       onConfirm: (values) => {
         const doc = PCW.state.documents.find((d) => d.id === values.documentId);
         if (!doc) return;
-        const now = Date.now();
+        const now = PCW.nextTimestamp();
         const node = {
           id: PCW.uid('node'),
           type: 'document',
@@ -1052,7 +1362,7 @@
           direction: values.direction || 'forward',
           style: values.style || 'solid',
           color: values.color || '#667085',
-          updatedAt: Date.now(),
+          updatedAt: PCW.nextTimestamp(),
         };
         PCW.state.edges.push(edge);
         PCW.saveStateNow();
@@ -1099,7 +1409,7 @@
         edge.direction = values.direction || 'none';
         edge.style = values.style || 'solid';
         edge.color = values.color || '#667085';
-        edge.updatedAt = Date.now();
+        edge.updatedAt = PCW.nextTimestamp();
         PCW.saveStateNow();
         updateAllEdgesGeometry(getActiveGraph());
         renderInspector();
@@ -1126,6 +1436,23 @@
     renderGraphCanvas();
   }
 
+  function promptRemoveNodeFromCurrentGraph(nodeId) {
+    const graph = getActiveGraph();
+    const node = PCW.state.nodes.find((n) => n.id === nodeId);
+    if (!graph || !node) return;
+    const edgeCount = PCW.state.edges.filter(
+      (e) => e.graphId === graph.id && (e.fromNodeId === nodeId || e.toNodeId === nodeId)
+    ).length;
+    const edgeHint = edgeCount > 0 ? `此圖中與其相連的 ${edgeCount} 條連線也會一併移除。` : '';
+    PCW.openDialog({
+      title: '從此圖移除節點',
+      message: `確定要將節點「${node.name || '未命名節點'}」從目前關聯圖移除嗎？${edgeHint}（節點本體仍會保留，之後可透過「加入既有節點」重新放入。）`,
+      confirmText: '從此圖移除',
+      danger: true,
+      onConfirm: () => removeNodeFromCurrentGraph(nodeId),
+    });
+  }
+
   function deleteNodePermanently(nodeId) {
     const node = PCW.state.nodes.find((n) => n.id === nodeId);
     if (!node) return;
@@ -1144,17 +1471,19 @@
       renderGraphCanvas();
     };
 
-    if (placedCount > 1) {
-      PCW.openDialog({
-        title: '永久刪除共用節點',
-        message: `節點「${node.name}」目前同時出現在 ${placedCount} 張關聯圖中。確定要永久刪除嗎？這將從所有關聯圖移除該節點與其連線。`,
-        confirmText: '永久刪除',
-        danger: true,
-        onConfirm: executeDelete,
-      });
-    } else {
-      executeDelete();
-    }
+    const docNote = node.type === 'document' ? '（Writing 工作區中的原始文件不會被刪除。）' : '';
+    const message =
+      placedCount > 1
+        ? `節點「${node.name || '未命名節點'}」目前同時出現在 ${placedCount} 張關聯圖中。確定要永久刪除嗎？這將從所有關聯圖移除該節點與其連線，且無法復原。${docNote}`
+        : `確定要永久刪除節點「${node.name || '未命名節點'}」嗎？該節點與其相關連線將一併移除，且無法復原。${docNote}`;
+
+    PCW.openDialog({
+      title: placedCount > 1 ? '永久刪除共用節點' : '永久刪除節點',
+      message,
+      confirmText: '永久刪除',
+      danger: true,
+      onConfirm: executeDelete,
+    });
   }
 
   function deleteEdgeById(edgeId) {
@@ -1164,6 +1493,21 @@
     }
     PCW.saveStateNow();
     renderGraphCanvas();
+  }
+
+  function promptDeleteEdge(edgeId) {
+    const edge = PCW.state.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    const fromNode = PCW.state.nodes.find((n) => n.id === edge.fromNodeId);
+    const toNode = PCW.state.nodes.find((n) => n.id === edge.toNodeId);
+    const pairText = `${fromNode ? fromNode.name : '?'} → ${toNode ? toNode.name : '?'}`;
+    PCW.openDialog({
+      title: '刪除連線',
+      message: `確定要刪除「${pairText}」${edge.label ? `（${edge.label}）` : ''}的連線嗎？`,
+      confirmText: '刪除連線',
+      danger: true,
+      onConfirm: () => deleteEdgeById(edgeId),
+    });
   }
 
   function openNodeMenu(nodeId, clientX, clientY) {
@@ -1178,7 +1522,7 @@
       items.push({ label: '開啟關聯文件', onClick: () => openLinkedDocument(node) });
     }
     items.push({ divider: true });
-    items.push({ label: '從此圖移除', onClick: () => removeNodeFromCurrentGraph(node.id) });
+    items.push({ label: '從此圖移除', onClick: () => promptRemoveNodeFromCurrentGraph(node.id) });
     items.push({ label: '永久刪除節點', danger: true, onClick: () => deleteNodePermanently(node.id) });
 
     PCW.openContextMenu(clientX, clientY, items);
@@ -1195,14 +1539,14 @@
           const prev = edge.fromNodeId;
           edge.fromNodeId = edge.toNodeId;
           edge.toNodeId = prev;
-          edge.updatedAt = Date.now();
+          edge.updatedAt = PCW.nextTimestamp();
           PCW.saveStateNow();
           updateAllEdgesGeometry(getActiveGraph());
           renderInspector();
         },
       },
       { divider: true },
-      { label: '刪除連線', danger: true, onClick: () => deleteEdgeById(edge.id) },
+      { label: '刪除連線', danger: true, onClick: () => promptDeleteEdge(edge.id) },
     ]);
   }
 
@@ -1297,6 +1641,24 @@
     });
   }
 
+  function isMobileViewport() {
+    return Boolean(global.matchMedia && global.matchMedia('(max-width: 768px)').matches);
+  }
+
+  function toggleGraphFocusMode(forceState) {
+    const wantActive =
+      typeof forceState === 'boolean'
+        ? forceState
+        : !document.body.classList.contains('graph-focus-mode');
+    const active = isMobileViewport() ? false : wantActive;
+    document.body.classList.toggle('graph-focus-mode', active);
+    if (els.btnGraphFocus) {
+      els.btnGraphFocus.classList.toggle('is-active', active);
+      els.btnGraphFocus.textContent = active ? '退出專注模式' : '專注模式';
+      els.btnGraphFocus.title = active ? '退出專注模式' : '開啟專注模式';
+    }
+  }
+
   function bindEvents() {
     els.btnAddGraph.addEventListener('click', createGraph);
     els.btnEmptyAddGraph.addEventListener('click', createGraph);
@@ -1306,7 +1668,7 @@
       const graph = getActiveGraph();
       if (!graph) return;
       graph.title = els.graphTitle.value;
-      graph.updatedAt = Date.now();
+      graph.updatedAt = PCW.nextTimestamp();
       renderGraphList();
       PCW.scheduleSave(250);
     });
@@ -1326,9 +1688,7 @@
 
     if (els.btnGraphFocus) {
       els.btnGraphFocus.addEventListener('click', () => {
-        const active = document.body.classList.toggle('graph-focus-mode');
-        els.btnGraphFocus.classList.toggle('is-active', active);
-        els.btnGraphFocus.textContent = active ? '顯示側欄' : '專注';
+        toggleGraphFocusMode();
       });
     }
 
@@ -1349,40 +1709,107 @@
       if (graph) fitView(graph);
     });
 
-    const touchPointers = new Map();
-    let pinchState = null;
+    // 攔截畫布觸控結束後的瀏覽器合成 click / focus，避免剛彈出的右側資訊面板被幽靈點擊誤觸
+    let viewportTouchStarted = false;
+    els.viewport.addEventListener(
+      'touchstart',
+      () => {
+        viewportTouchStarted = true;
+      },
+      { passive: true }
+    );
+    els.viewport.addEventListener(
+      'touchend',
+      (e) => {
+        if (viewportTouchStarted) {
+          if (e.touches.length === 0) viewportTouchStarted = false;
+          if (e.cancelable) e.preventDefault();
+        }
+      },
+      { passive: false }
+    );
+    els.viewport.addEventListener(
+      'touchcancel',
+      () => {
+        viewportTouchStarted = false;
+      },
+      { passive: true }
+    );
 
-    els.viewport.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') {
-        touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (touchPointers.size === 2) {
+    // 在 capture 階段統一追蹤所有畫布觸控點（包含從節點上起手的雙指縮放）
+    els.viewport.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType !== 'touch') return;
+        if (activeTouches.size === 0) {
+          multiTouchGesture = false;
+        }
+        activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouches.size >= 2) {
+          multiTouchGesture = true;
           cancelLongPress();
-          activePan = null;
-          const pts = Array.from(touchPointers.values());
+          abortActiveNodeDrag(true);
+          if (activePan) {
+            try {
+              if (els.viewport.hasPointerCapture(activePan.pointerId)) {
+                els.viewport.releasePointerCapture(activePan.pointerId);
+              }
+            } catch (_) {}
+            activePan = null;
+            els.viewport.classList.remove('is-panning');
+          }
+          const pts = Array.from(activeTouches.values());
           const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
           const graph = getActiveGraph();
           if (graph) {
             pinchState = { startDist: dist, startZoom: graph.zoom };
           }
-          return;
         }
-      }
+      },
+      true
+    );
 
+    els.viewport.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType !== 'touch' || !activeTouches.has(e.pointerId)) return;
+        activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouches.size >= 2 && pinchState) {
+          const pts = Array.from(activeTouches.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const midX = (pts[0].x + pts[1].x) / 2;
+          const midY = (pts[0].y + pts[1].y) / 2;
+          const graph = getActiveGraph();
+          if (graph) {
+            zoomAtPoint(graph, pinchState.startZoom * (dist / pinchState.startDist), midX, midY);
+          }
+        }
+      },
+      true
+    );
+
+    const releaseViewportTouchCapture = (e) => {
+      if (e.pointerType !== 'touch') return;
+      activeTouches.delete(e.pointerId);
+      if (activeTouches.size < 2) {
+        pinchState = null;
+      }
+      if (activeTouches.size === 0) {
+        // 讓當前 pointerup 冒泡階段仍能讀取 multiTouchGesture，事件結束後重置
+        setTimeout(() => {
+          if (activeTouches.size === 0) multiTouchGesture = false;
+        }, 0);
+      }
+    };
+    els.viewport.addEventListener('pointerup', releaseViewportTouchCapture, true);
+    els.viewport.addEventListener('pointercancel', releaseViewportTouchCapture, true);
+
+    els.viewport.addEventListener('pointerdown', (e) => {
+      if (multiTouchGesture || activeTouches.size >= 2) return;
       if (e.button !== 0) return;
       if (e.target.closest('.graph-node, .edge-hit, .edge-label-bg')) return;
       const graph = getActiveGraph();
       if (!graph) return;
-
-      if (!els.viewport.classList.contains('is-linking')) {
-        setSelection(null, null);
-      }
-
-      if (e.pointerType === 'touch') {
-        scheduleLongPress(e.clientX, e.clientY, (cx, cy) => {
-          els.viewport.classList.remove('is-panning');
-          openCanvasMenu(cx, cy);
-        });
-      }
 
       activePan = {
         pointerId: e.pointerId,
@@ -1391,7 +1818,17 @@
         startPanX: graph.panX,
         startPanY: graph.panY,
         moved: false,
+        longPressed: false,
       };
+
+      if (e.pointerType === 'touch') {
+        scheduleLongPress(e.clientX, e.clientY, (cx, cy) => {
+          if (activePan) activePan.longPressed = true;
+          els.viewport.classList.remove('is-panning');
+          openCanvasMenu(cx, cy);
+        });
+      }
+
       els.viewport.classList.add('is-panning');
       try {
         els.viewport.setPointerCapture(e.pointerId);
@@ -1399,25 +1836,12 @@
     });
 
     els.viewport.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
-        touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (touchPointers.size === 2 && pinchState) {
-          const pts = Array.from(touchPointers.values());
-          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
-          const midX = (pts[0].x + pts[1].x) / 2;
-          const midY = (pts[0].y + pts[1].y) / 2;
-          const graph = getActiveGraph();
-          if (graph) {
-            zoomAtPoint(graph, pinchState.startZoom * (dist / pinchState.startDist), midX, midY);
-          }
-          return;
-        }
-      }
-
+      if (multiTouchGesture) return;
       if (!activePan || activePan.pointerId !== e.pointerId) return;
       const dx = e.clientX - activePan.startClientX;
       const dy = e.clientY - activePan.startClientY;
-      if (!activePan.moved && Math.hypot(dx, dy) < 3) return;
+      const panThreshold = e.pointerType === 'touch' ? 8 : 4;
+      if (!activePan.moved && Math.hypot(dx, dy) < panThreshold) return;
 
       cancelLongPress();
       activePan.moved = true;
@@ -1429,11 +1853,32 @@
       applyWorldTransform(graph);
     });
 
-    const finishPan = (e) => {
-      if (e.pointerType === 'touch') {
-        touchPointers.delete(e.pointerId);
-        if (touchPointers.size < 2) pinchState = null;
+    els.viewport.addEventListener('pointerup', (e) => {
+      cancelLongPress();
+      if (!activePan || activePan.pointerId !== e.pointerId) return;
+      const didMove = activePan.moved;
+      const wasLongPressed = activePan.longPressed;
+      activePan = null;
+      els.viewport.classList.remove('is-panning');
+      try {
+        if (els.viewport.hasPointerCapture(e.pointerId)) {
+          els.viewport.releasePointerCapture(e.pointerId);
+        }
+      } catch (_) {}
+
+      if (wasLongPressed || multiTouchGesture) return;
+
+      if (didMove) {
+        // 移動畫布：只平移畫布並儲存視角
+        const graph = getActiveGraph();
+        if (graph) PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
+      } else if (!els.viewport.classList.contains('is-linking')) {
+        // 單擊空白畫布：取消選取並收合面板
+        setSelection(null, null);
       }
+    });
+
+    els.viewport.addEventListener('pointercancel', (e) => {
       cancelLongPress();
       if (!activePan || activePan.pointerId !== e.pointerId) return;
       const didMove = activePan.moved;
@@ -1444,14 +1889,11 @@
           els.viewport.releasePointerCapture(e.pointerId);
         }
       } catch (_) {}
-      if (didMove) {
+      if (didMove && !multiTouchGesture) {
         const graph = getActiveGraph();
         if (graph) PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
       }
-    };
-
-    els.viewport.addEventListener('pointerup', finishPan);
-    els.viewport.addEventListener('pointercancel', finishPan);
+    });
 
     els.viewport.addEventListener(
       'wheel',
@@ -1468,8 +1910,33 @@
     els.viewport.addEventListener('contextmenu', (e) => {
       if (e.target.closest('.graph-node, .edge-hit, .edge-label-bg')) return;
       e.preventDefault();
+      cancelLongPress();
+      if (e.pointerType === 'touch' || (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents)) {
+        return;
+      }
       openCanvasMenu(e.clientX, e.clientY);
     });
+
+    // 防止任何起手不在詳細資訊面板內的點擊事件誤觸面板按鈕或輸入框
+    els.inspector.addEventListener(
+      'pointerdown',
+      () => {
+        if (performance.now() >= inspectorShieldUntil) {
+          inspectorPointerArmed = true;
+        }
+      },
+      true
+    );
+    els.inspector.addEventListener(
+      'click',
+      (e) => {
+        if (e.detail !== 0 && (performance.now() < inspectorShieldUntil || !inspectorPointerArmed)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      },
+      true
+    );
 
     els.btnCloseInspector.addEventListener('click', () => setSelection(null, null));
 
@@ -1479,7 +1946,7 @@
       const graph = getActiveGraph();
       if (!node || !graph) return;
       node.color = color;
-      node.updatedAt = Date.now();
+      node.updatedAt = PCW.nextTimestamp();
       els.inspNodeColor.value = color;
       updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
       PCW.saveStateNow();
@@ -1490,7 +1957,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.color = color;
-      edge.updatedAt = Date.now();
+      edge.updatedAt = PCW.nextTimestamp();
       els.inspEdgeColor.value = color;
       updateAllEdgesGeometry(getActiveGraph());
       PCW.saveStateNow();
@@ -1502,7 +1969,7 @@
       const graph = getActiveGraph();
       if (!node || !graph) return;
       node.name = els.inspNodeName.value;
-      node.updatedAt = Date.now();
+      node.updatedAt = PCW.nextTimestamp();
       updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
       updateEdgesForNode(graph, node.id);
       PCW.scheduleSave(250);
@@ -1514,7 +1981,7 @@
       const graph = getActiveGraph();
       if (!node || !graph) return;
       node.color = els.inspNodeColor.value;
-      node.updatedAt = Date.now();
+      node.updatedAt = PCW.nextTimestamp();
       updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
       PCW.scheduleSave(250);
     });
@@ -1525,7 +1992,7 @@
       const graph = getActiveGraph();
       if (!node || !graph) return;
       node.note = els.inspNodeNote.value;
-      node.updatedAt = Date.now();
+      node.updatedAt = PCW.nextTimestamp();
       updateSingleNodeDom(node, getGraphNodeRecord(graph.id, node.id));
       updateEdgesForNode(graph, node.id);
       PCW.scheduleSave(250);
@@ -1545,7 +2012,7 @@
     if (els.btnRemoveNodeFromGraph) {
       els.btnRemoveNodeFromGraph.addEventListener('click', () => {
         if (selection.type !== 'node') return;
-        removeNodeFromCurrentGraph(selection.id);
+        promptRemoveNodeFromCurrentGraph(selection.id);
       });
     }
 
@@ -1559,7 +2026,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.label = els.inspEdgeLabel.value;
-      edge.updatedAt = Date.now();
+      edge.updatedAt = PCW.nextTimestamp();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.scheduleSave(250);
     });
@@ -1569,7 +2036,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.direction = els.inspEdgeDir.value;
-      edge.updatedAt = Date.now();
+      edge.updatedAt = PCW.nextTimestamp();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.saveStateNow();
     });
@@ -1579,7 +2046,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.style = els.inspEdgeStyle.value;
-      edge.updatedAt = Date.now();
+      edge.updatedAt = PCW.nextTimestamp();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.saveStateNow();
     });
@@ -1589,7 +2056,7 @@
       const edge = PCW.state.edges.find((e) => e.id === selection.id);
       if (!edge) return;
       edge.color = els.inspEdgeColor.value;
-      edge.updatedAt = Date.now();
+      edge.updatedAt = PCW.nextTimestamp();
       updateAllEdgesGeometry(getActiveGraph());
       PCW.scheduleSave(250);
     });
@@ -1601,7 +2068,7 @@
       const prev = edge.fromNodeId;
       edge.fromNodeId = edge.toNodeId;
       edge.toNodeId = prev;
-      edge.updatedAt = Date.now();
+      edge.updatedAt = PCW.nextTimestamp();
       updateAllEdgesGeometry(getActiveGraph());
       renderInspector();
       PCW.saveStateNow();
@@ -1609,7 +2076,7 @@
 
     els.btnDeleteEdge.addEventListener('click', () => {
       if (selection.type !== 'edge') return;
-      deleteEdgeById(selection.id);
+      promptDeleteEdge(selection.id);
     });
   }
 
@@ -1617,6 +2084,17 @@
     cancelLongPress();
     activeDrag = null;
     activePan = null;
+    activeTouches.clear();
+    multiTouchGesture = false;
+    pinchState = null;
+    if (inspectorShieldTimer) {
+      clearTimeout(inspectorShieldTimer);
+      inspectorShieldTimer = null;
+    }
+    if (els.inspector) els.inspector.classList.remove('is-touch-shielded');
+    if (document.body.classList.contains('graph-focus-mode')) {
+      toggleGraphFocusMode(false);
+    }
     clearLinkMode();
     setSelection(null, null);
     if (els.graphTitle) els.graphTitle.value = '';
@@ -1639,6 +2117,7 @@
     },
     resetTransientState,
     clearLinkMode,
+    toggleFocusMode: toggleGraphFocusMode,
     isLinking() {
       return els.viewport && els.viewport.classList.contains('is-linking');
     },

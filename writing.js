@@ -23,8 +23,11 @@
     els.btnAddDoc = document.getElementById('btnAddDoc');
     els.btnEmptyAddDoc = document.getElementById('btnEmptyAddDoc');
     els.btnFocusMode = document.getElementById('btnFocusMode');
+    els.btnDocRevisions = document.getElementById('btnDocRevisions');
     els.btnMoveDoc = document.getElementById('btnMoveDoc');
     els.btnDeleteDoc = document.getElementById('btnDeleteDoc');
+    els.btnUndo = document.getElementById('btnUndo');
+    els.btnRedo = document.getElementById('btnRedo');
     els.remoteDocBanner = document.getElementById('remoteDocBanner');
     els.btnApplyRemoteDoc = document.getElementById('btnApplyRemoteDoc');
     els.btnDismissRemoteDoc = document.getElementById('btnDismissRemoteDoc');
@@ -117,98 +120,365 @@
     return raw.replace(/\s+/g, '').length;
   }
 
-  function updateToolbarStates() {
-    // 純文字 Markdown 編輯器不需切換 execCommand 樣式高亮
-  }
+  // ---------------- 依文件分開管理的復原 / 重作系統 ----------------
 
-  function normalizeEmptyEditorContent() {
-    const text = (els.docContent.textContent || '').replace(/\u200b/g, '').trim();
-    const hasListOrHeading = els.docContent.querySelector('h1, h2, blockquote, ul, ol, li');
-    if (!text && !hasListOrHeading) {
-      if (els.docContent.innerHTML !== '') {
-        els.docContent.innerHTML = '';
-      }
-      return '';
-    }
-    return els.docContent.innerHTML;
-  }
+  const UNDO_SESSION_KEY = 'pcw_undo_temp_v1';
+  const MAX_UNDO_STEPS_PER_DOC = 50;
+  const MAX_SAVED_UNDO_STEPS = 30;
+  const MAX_CACHED_DOC_HISTORIES = 12;
 
-  function sanitizePastedHtml(html) {
-    const parser = new DOMParser();
-    const parsed = parser.parseFromString(html, 'text/html');
-    const allowedTags = new Set([
-      'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'H1', 'H2', 'H3', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'DIV',
-    ]);
+  // Map<docId, { undoStack: Array, redoStack: Array, current: { content, selStart, selEnd }, lastPushAt, lastKind, unsaved: boolean, touchedAt: number }>
+  const docHistoryMap = new Map();
 
-    function cleanNode(node) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        return document.createTextNode(node.nodeValue);
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE) {
-        return document.createDocumentFragment();
-      }
-      const tag = node.tagName.toUpperCase();
-      if (tag === 'SCRIPT' || tag === 'STYLE') {
-        return document.createDocumentFragment();
-      }
-      if (!allowedTags.has(tag)) {
-        const frag = document.createDocumentFragment();
-        Array.from(node.childNodes).forEach((child) => frag.appendChild(cleanNode(child)));
-        return frag;
-      }
-      const targetTag = tag === 'DIV' ? 'p' : tag === 'H3' ? 'h2' : tag.toLowerCase();
-      const out = document.createElement(targetTag);
-      Array.from(node.childNodes).forEach((child) => out.appendChild(cleanNode(child)));
-      return out;
-    }
-
-    const container = document.createElement('div');
-    Array.from(parsed.body.childNodes).forEach((child) => container.appendChild(cleanNode(child)));
-    return container.innerHTML;
-  }
-
-  function updateToolbarStates() {
-    if (!els.editorToolbar || els.editorBox.hidden) return;
-    const selection = global.getSelection();
-    const insideEditor =
-      selection &&
-      selection.rangeCount > 0 &&
-      els.docContent.contains(selection.anchorNode);
-
-    let activeBlock = '';
-    if (insideEditor) {
-      let node = selection.anchorNode;
-      if (node && node.nodeType === Node.TEXT_NODE) node = node.parentElement;
-      while (node && node !== els.docContent) {
-        const tag = node.tagName ? node.tagName.toLowerCase() : '';
-        if (tag === 'h1' || tag === 'h2' || tag === 'blockquote' || tag === 'p') {
-          activeBlock = tag;
-          break;
+  function loadUndoTempSession() {
+    try {
+      const raw = global.sessionStorage.getItem(UNDO_SESSION_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+      Object.keys(parsed).forEach((docId) => {
+        const entry = parsed[docId];
+        if (entry && entry.current && typeof entry.current.content === 'string') {
+          docHistoryMap.set(docId, {
+            undoStack: Array.isArray(entry.undoStack) ? entry.undoStack : [],
+            redoStack: Array.isArray(entry.redoStack) ? entry.redoStack : [],
+            current: entry.current,
+            lastPushAt: 0,
+            lastKind: 'init',
+            unsaved: Boolean(entry.unsaved),
+            touchedAt: Number(entry.touchedAt) || Date.now(),
+          });
         }
-        node = node.parentElement;
+      });
+    } catch (_) {}
+  }
+
+  function persistUnsavedUndoSession() {
+    try {
+      const payload = {};
+      docHistoryMap.forEach((hist, docId) => {
+        // 僅暫存尚未完成儲存或仍有有效步驟的近期紀錄
+        if (hist.unsaved && (hist.undoStack.length > 0 || hist.redoStack.length > 0)) {
+          payload[docId] = {
+            undoStack: hist.undoStack.slice(-20),
+            redoStack: hist.redoStack.slice(-20),
+            current: hist.current,
+            unsaved: true,
+            touchedAt: hist.touchedAt,
+          };
+        }
+      });
+      if (Object.keys(payload).length === 0) {
+        global.sessionStorage.removeItem(UNDO_SESSION_KEY);
+      } else {
+        global.sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(payload));
       }
+    } catch (_) {}
+  }
+
+  function ensureDocHistory(doc) {
+    if (!doc) return null;
+    let hist = docHistoryMap.get(doc.id);
+    const currentText = doc.contentMarkdown || '';
+    if (!hist) {
+      hist = {
+        undoStack: [],
+        redoStack: [],
+        current: { content: currentText, selStart: 0, selEnd: 0 },
+        lastPushAt: 0,
+        lastKind: 'init',
+        unsaved: false,
+        touchedAt: Date.now(),
+      };
+      docHistoryMap.set(doc.id, hist);
+    } else if (!hist.unsaved && hist.current.content !== currentText) {
+      // 若外部（如雲端同步或載入遠端版本）更新了文件內容，同步對齊基準
+      hist.current = { content: currentText, selStart: 0, selEnd: 0 };
+      hist.lastPushAt = 0;
+      hist.lastKind = 'sync';
+    }
+    hist.touchedAt = Date.now();
+    return hist;
+  }
+
+  function syncCurrentCursorSelection() {
+    const doc = getActiveDoc();
+    if (!doc || !els.docContent) return;
+    const hist = docHistoryMap.get(doc.id);
+    if (!hist) return;
+    if (els.docContent.value === hist.current.content) {
+      hist.current.selStart = els.docContent.selectionStart || 0;
+      hist.current.selEnd = els.docContent.selectionEnd || 0;
+    }
+  }
+
+  function updateUndoRedoButtons() {
+    if (!els.btnUndo || !els.btnRedo) return;
+    const doc = getActiveDoc();
+    const hist = doc ? docHistoryMap.get(doc.id) : null;
+    const canUndo = Boolean(hist && hist.undoStack.length > 0);
+    const canRedo = Boolean(hist && hist.redoStack.length > 0);
+    els.btnUndo.disabled = !canUndo;
+    els.btnRedo.disabled = !canRedo;
+  }
+
+  function recordDocEdit(doc, editKind) {
+    if (!doc || !els.docContent) return;
+    const hist = ensureDocHistory(doc);
+    const newContent = els.docContent.value;
+    const selStart = els.docContent.selectionStart || 0;
+    const selEnd = els.docContent.selectionEnd || 0;
+
+    if (newContent === hist.current.content) {
+      hist.current.selStart = selStart;
+      hist.current.selEnd = selEnd;
+      updateUndoRedoButtons();
+      return;
     }
 
-    els.editorToolbar.querySelectorAll('button').forEach((btn) => {
-      const cmd = btn.dataset.cmd;
-      const block = btn.dataset.block;
-      let isActive = false;
-      if (insideEditor) {
-        if (cmd === 'bold' || cmd === 'italic' || cmd === 'insertUnorderedList') {
-          try {
-            isActive = document.queryCommandState(cmd);
-          } catch (_) {
-            isActive = false;
-          }
-        } else if (block) {
-          isActive = activeBlock === block || (block === 'p' && activeBlock === '');
-        }
+    const now = Date.now();
+    const prevContent = hist.current.content;
+    const delta = newContent.length - prevContent.length;
+    const prevLines = (prevContent.match(/\n/g) || []).length;
+    const nextLines = (newContent.match(/\n/g) || []).length;
+    const newlineChanged = prevLines !== nextLines;
+
+    let shouldCoalesce = false;
+    let nextKind = editKind;
+
+    if (editKind === 'input') {
+      nextKind = delta < 0 ? 'delete' : 'insert';
+      shouldCoalesce =
+        hist.undoStack.length > 0 &&
+        hist.lastKind === nextKind &&
+        !newlineChanged &&
+        Math.abs(delta) <= 4 &&
+        now - hist.lastPushAt < 850;
+    }
+
+    if (!shouldCoalesce) {
+      hist.undoStack.push({
+        content: hist.current.content,
+        selStart: hist.current.selStart,
+        selEnd: hist.current.selEnd,
+      });
+      if (hist.undoStack.length > MAX_UNDO_STEPS_PER_DOC) {
+        hist.undoStack.splice(0, hist.undoStack.length - MAX_UNDO_STEPS_PER_DOC);
       }
-      btn.classList.toggle('is-active', isActive);
+      hist.lastPushAt = now;
+      hist.lastKind = nextKind;
+    }
+
+    hist.redoStack = [];
+    hist.current = { content: newContent, selStart, selEnd };
+    hist.unsaved = true;
+    hist.touchedAt = now;
+
+    persistUnsavedUndoSession();
+    updateUndoRedoButtons();
+  }
+
+  function performUndo() {
+    const doc = getActiveDoc();
+    if (!doc || isComposing) return;
+    const hist = ensureDocHistory(doc);
+    if (!hist || hist.undoStack.length === 0) {
+      updateUndoRedoButtons();
+      return;
+    }
+
+    hist.redoStack.push({
+      content: els.docContent.value,
+      selStart: els.docContent.selectionStart || 0,
+      selEnd: els.docContent.selectionEnd || 0,
     });
+
+    const prev = hist.undoStack.pop();
+    hist.current = { ...prev };
+    hist.lastPushAt = 0;
+    hist.lastKind = 'undo';
+    hist.unsaved = true;
+    hist.touchedAt = Date.now();
+
+    els.docContent.value = prev.content;
+    doc.contentMarkdown = prev.content;
+    doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
+
+    els.docContent.focus();
+    const safeStart = Math.min(prev.selStart || 0, prev.content.length);
+    const safeEnd = Math.min(prev.selEnd || 0, prev.content.length);
+    els.docContent.setSelectionRange(safeStart, safeEnd);
+
+    syncMarkdownOverlay();
+    updateWordCountAndTime(doc);
+    persistUnsavedUndoSession();
+    updateUndoRedoButtons();
+    PCW.scheduleSave(250);
+  }
+
+  function performRedo() {
+    const doc = getActiveDoc();
+    if (!doc || isComposing) return;
+    const hist = ensureDocHistory(doc);
+    if (!hist || hist.redoStack.length === 0) {
+      updateUndoRedoButtons();
+      return;
+    }
+
+    hist.undoStack.push({
+      content: els.docContent.value,
+      selStart: els.docContent.selectionStart || 0,
+      selEnd: els.docContent.selectionEnd || 0,
+    });
+
+    const next = hist.redoStack.pop();
+    hist.current = { ...next };
+    hist.lastPushAt = 0;
+    hist.lastKind = 'redo';
+    hist.unsaved = true;
+    hist.touchedAt = Date.now();
+
+    els.docContent.value = next.content;
+    doc.contentMarkdown = next.content;
+    doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
+
+    els.docContent.focus();
+    const safeStart = Math.min(next.selStart || 0, next.content.length);
+    const safeEnd = Math.min(next.selEnd || 0, next.content.length);
+    els.docContent.setSelectionRange(safeStart, safeEnd);
+
+    syncMarkdownOverlay();
+    updateWordCountAndTime(doc);
+    persistUnsavedUndoSession();
+    updateUndoRedoButtons();
+    PCW.scheduleSave(250);
+  }
+
+  function cleanupUnneededUndoRecords() {
+    const validDocIds = new Set((PCW.state.documents || []).map((d) => d.id));
+    const activeId = PCW.state.ui.activeDocId;
+
+    // 1. 移除已刪除文件的復原紀錄，並標記所有已存檔文件的暫存狀態為已落盤
+    docHistoryMap.forEach((hist, docId) => {
+      if (!validDocIds.has(docId)) {
+        docHistoryMap.delete(docId);
+        return;
+      }
+      hist.unsaved = false;
+      // 已儲存的非當前開啟文件若無重作需求，裁剪過舊步驟以釋放記憶體
+      if (docId !== activeId) {
+        if (hist.undoStack.length > 10) {
+          hist.undoStack = hist.undoStack.slice(-10);
+        }
+        if (hist.redoStack.length === 0 && hist.undoStack.length === 0) {
+          docHistoryMap.delete(docId);
+        }
+      } else if (hist.undoStack.length > MAX_SAVED_UNDO_STEPS) {
+        hist.undoStack = hist.undoStack.slice(-MAX_SAVED_UNDO_STEPS);
+      }
+    });
+
+    // 2. 若同時保留超過上限數量的文件歷史，清除最久未使用的非活動文件紀錄
+    if (docHistoryMap.size > MAX_CACHED_DOC_HISTORIES) {
+      const inactiveEntries = Array.from(docHistoryMap.entries())
+        .filter(([id]) => id !== activeId)
+        .sort((a, b) => a[1].touchedAt - b[1].touchedAt);
+      while (docHistoryMap.size > MAX_CACHED_DOC_HISTORIES && inactiveEntries.length > 0) {
+        const [oldId] = inactiveEntries.shift();
+        docHistoryMap.delete(oldId);
+      }
+    }
+
+    // 3. 儲存成功後清除 sessionStorage 中不再需要的未存檔暫存復原紀錄
+    persistUnsavedUndoSession();
+    updateUndoRedoButtons();
+  }
+
+  function updateRevisionsButtonState() {
+    if (!els.btnDocRevisions) return;
+    const doc = getActiveDoc();
+    const linked = Boolean(PCW.sync && PCW.sync.isLinked && PCW.sync.isLinked());
+    els.btnDocRevisions.hidden = !doc || !linked;
+  }
+
+  function updateToolbarStates() {
+    updateUndoRedoButtons();
+    updateRevisionsButtonState();
+  }
+
+  let folderLongPressTimer = null;
+  let lastTouchFolderMenuAt = 0;
+
+  function cancelFolderLongPress() {
+    if (folderLongPressTimer) {
+      clearTimeout(folderLongPressTimer);
+      folderLongPressTimer = null;
+    }
+  }
+
+  function isMobileViewport() {
+    return Boolean(global.matchMedia && global.matchMedia('(max-width: 768px)').matches);
+  }
+
+  function attachTreeTouchLongPress(row, onLongPress) {
+    let pointerState = null;
+    let suppressClickUntil = 0;
+
+    row.addEventListener('selectstart', (e) => {
+      e.preventDefault();
+    });
+
+    row.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' || e.button !== 0) return;
+      if (e.target.closest('.tree-actions')) return;
+
+      cancelFolderLongPress();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      pointerState = { pointerId: e.pointerId, startX, startY };
+
+      folderLongPressTimer = setTimeout(() => {
+        folderLongPressTimer = null;
+        pointerState = null;
+        suppressClickUntil = Date.now() + 650;
+        lastTouchFolderMenuAt = Date.now();
+        onLongPress(startX, startY);
+      }, 500);
+    });
+
+    row.addEventListener('pointermove', (e) => {
+      if (!pointerState || pointerState.pointerId !== e.pointerId) return;
+      if (Math.hypot(e.clientX - pointerState.startX, e.clientY - pointerState.startY) > 10) {
+        cancelFolderLongPress();
+        pointerState = null;
+      }
+    });
+
+    const clearPointer = (e) => {
+      if (pointerState && pointerState.pointerId === e.pointerId) {
+        cancelFolderLongPress();
+        pointerState = null;
+      }
+    };
+
+    row.addEventListener('pointerup', clearPointer);
+    row.addEventListener('pointercancel', clearPointer);
+
+    row.addEventListener(
+      'click',
+      (e) => {
+        if (Date.now() < suppressClickUntil) {
+          suppressClickUntil = 0;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      true
+    );
   }
 
   function renderTree() {
+    cancelFolderLongPress();
     const query = (els.docSearch.value || '').trim().toLowerCase();
     els.btnClearSearch.hidden = !query;
 
@@ -274,6 +544,7 @@
 
         const addChildDocBtn = document.createElement('button');
         addChildDocBtn.type = 'button';
+        addChildDocBtn.className = 'tree-action-add';
         addChildDocBtn.textContent = '+頁';
         addChildDocBtn.title = '在此新增文件';
         addChildDocBtn.addEventListener('click', (e) => {
@@ -283,6 +554,7 @@
 
         const addSubFolderBtn = document.createElement('button');
         addSubFolderBtn.type = 'button';
+        addSubFolderBtn.className = 'tree-action-add';
         addSubFolderBtn.textContent = '+夾';
         addSubFolderBtn.title = '新增子資料夾';
         addSubFolderBtn.addEventListener('click', (e) => {
@@ -314,8 +586,13 @@
           toggleFolder();
         });
         labelBtn.addEventListener('click', toggleFolder);
+        attachTreeTouchLongPress(row, (cx, cy) => {
+          openFolderMenu(folder, cx, cy);
+        });
         row.addEventListener('contextmenu', (e) => {
           e.preventDefault();
+          cancelFolderLongPress();
+          if (Date.now() - lastTouchFolderMenuAt < 650) return;
           openFolderMenu(folder, e.clientX, e.clientY);
         });
 
@@ -375,8 +652,13 @@
     row.append(spacer, labelBtn, actions);
 
     labelBtn.addEventListener('click', () => selectDocument(doc.id));
+    attachTreeTouchLongPress(row, (cx, cy) => {
+      openDocMenu(doc, cx, cy);
+    });
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      cancelFolderLongPress();
+      if (Date.now() - lastTouchFolderMenuAt < 650) return;
       openDocMenu(doc, e.clientX, e.clientY);
     });
 
@@ -394,10 +676,12 @@
       if (document.body.classList.contains('focus-mode')) {
         toggleFocusMode(false);
       }
+      updateToolbarStates();
       return;
     }
 
     if (preserve && isEditorFocused()) {
+      updateRevisionsButtonState();
       return;
     }
 
@@ -408,6 +692,7 @@
     if (els.docContent.value !== (doc.contentMarkdown || '')) {
       els.docContent.value = doc.contentMarkdown || '';
     }
+    ensureDocHistory(doc);
     syncMarkdownOverlay();
     if (!preserve) {
       els.editorScroll.scrollTop = 0;
@@ -452,7 +737,7 @@
       title: '未命名文件',
       folderId: targetFolderId,
       contentMarkdown: '',
-      updatedAt: Date.now(),
+      updatedAt: PCW.nextTimestamp(),
     };
     PCW.state.documents.unshift(doc);
     PCW.state.ui.activeDocId = doc.id;
@@ -475,6 +760,7 @@
           id: PCW.uid('folder'),
           name: values.name.trim(),
           parentId: parentId || null,
+          updatedAt: PCW.nextTimestamp(),
         };
         if (parentId) setFolderCollapsed(parentId, false);
         PCW.state.folders.push(folder);
@@ -493,6 +779,7 @@
       confirmText: '儲存',
       onConfirm: (values) => {
         folder.name = values.name.trim();
+        folder.updatedAt = PCW.nextTimestamp(folder.updatedAt);
         PCW.saveStateNow();
         renderTree();
       },
@@ -510,6 +797,7 @@
       confirmText: '移動',
       onConfirm: (values) => {
         folder.parentId = values.parentId || null;
+        folder.updatedAt = PCW.nextTimestamp(folder.updatedAt);
         if (folder.parentId) setFolderCollapsed(folder.parentId, false);
         PCW.saveStateNow();
         renderTree();
@@ -554,7 +842,7 @@
       confirmText: '儲存',
       onConfirm: (values) => {
         doc.title = values.title.trim();
-        doc.updatedAt = Date.now();
+        doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
         PCW.saveStateNow();
         renderTree();
         if (PCW.state.ui.activeDocId === doc.id) {
@@ -575,6 +863,7 @@
       confirmText: '移動',
       onConfirm: (values) => {
         doc.folderId = values.folderId || null;
+        doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
         if (doc.folderId) setFolderCollapsed(doc.folderId, false);
         PCW.saveStateNow();
         renderTree();
@@ -623,13 +912,17 @@
   }
 
   function toggleFocusMode(forceState) {
-    const active =
+    const wantActive =
       typeof forceState === 'boolean'
         ? forceState
         : !document.body.classList.contains('focus-mode');
+    const active = isMobileViewport() ? false : wantActive;
     document.body.classList.toggle('focus-mode', active);
-    els.btnFocusMode.classList.toggle('is-active', active);
-    els.btnFocusMode.textContent = active ? '退出專注' : '專注模式';
+    if (els.btnFocusMode) {
+      els.btnFocusMode.classList.toggle('is-active', active);
+      els.btnFocusMode.textContent = active ? '退出專注模式' : '專注模式';
+      els.btnFocusMode.title = active ? '退出專注模式' : '開啟專注模式';
+    }
   }
 
   let isComposing = false;
@@ -680,16 +973,7 @@
 
   function replaceRangePreservingUndo(textarea, start, end, text) {
     textarea.focus();
-    textarea.setSelectionRange(start, end);
-    let ok = false;
-    try {
-      ok = document.execCommand('insertText', false, text);
-    } catch (_) {
-      ok = false;
-    }
-    if (!ok) {
-      textarea.setRangeText(text, start, end, 'select');
-    }
+    textarea.setRangeText(text, start, end, 'select');
   }
 
   // 集中辨識與切換行內格式：plain / bold / italic / boldItalic
@@ -836,12 +1120,23 @@
   }
 
   function applyEditorCommand(btn) {
+    if (btn === els.btnUndo) {
+      performUndo();
+      return;
+    }
+    if (btn === els.btnRedo) {
+      performRedo();
+      return;
+    }
+
     const doc = getActiveDoc();
     if (!doc || isComposing) return;
     els.docContent.focus();
+    syncCurrentCursorSelection();
 
     const cmd = btn.dataset.cmd;
     const block = btn.dataset.block;
+    if (!cmd && !block) return;
 
     if (cmd === 'bold') {
       toggleInlineFormat(els.docContent, 'bold');
@@ -862,11 +1157,28 @@
       setParagraphBlock(els.docContent);
     }
 
+    recordDocEdit(doc, 'command');
     doc.contentMarkdown = els.docContent.value;
-    doc.updatedAt = Date.now();
+    doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
     syncMarkdownOverlay();
     updateWordCountAndTime(doc);
     PCW.scheduleSave(250);
+  }
+
+  function applyExternalContentWithUndo(docId, newMarkdown) {
+    const doc = PCW.state.documents.find((d) => d.id === docId);
+    if (!doc) return;
+    if (PCW.state.ui.activeDocId === doc.id && els.docContent) {
+      syncCurrentCursorSelection();
+      els.docContent.value = newMarkdown || '';
+      els.docContent.setSelectionRange(0, 0);
+      recordDocEdit(doc, 'revision');
+      syncMarkdownOverlay();
+    }
+    doc.contentMarkdown = newMarkdown || '';
+    doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
+    updateWordCountAndTime(doc);
+    PCW.saveStateNow({ immediate: true, reason: 'revisionRestore' });
   }
 
   function bindEvents() {
@@ -875,6 +1187,7 @@
     els.btnEmptyAddDoc.addEventListener('click', () => createDocument(null));
 
     els.docSearch.addEventListener('input', renderTree);
+    els.folderTree.addEventListener('scroll', cancelFolderLongPress, { passive: true });
     els.btnClearSearch.addEventListener('click', () => {
       els.docSearch.value = '';
       renderTree();
@@ -885,7 +1198,7 @@
       const doc = getActiveDoc();
       if (!doc) return;
       doc.title = els.docTitle.value;
-      doc.updatedAt = Date.now();
+      doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
       updateWordCountAndTime(doc);
 
       const rowLabel = els.folderTree.querySelector(`.tree-row[data-doc-id="${doc.id}"] .tree-label span:last-child`);
@@ -897,7 +1210,56 @@
       PCW.scheduleSave(250);
     });
 
+    let pendingInputKind = 'input';
+
+    els.docContent.addEventListener('beforeinput', (e) => {
+      if (isComposing) return;
+      syncCurrentCursorSelection();
+      if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') {
+        pendingInputKind = 'paste';
+      } else if (e.inputType === 'deleteByCut') {
+        pendingInputKind = 'cut';
+      } else {
+        pendingInputKind = 'input';
+      }
+    });
+
+    els.docContent.addEventListener('keydown', (e) => {
+      if (e.isComposing || isComposing || e.keyCode === 229) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod || e.altKey) return;
+
+      const key = (e.key || '').toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        performUndo();
+        return;
+      }
+      if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        performRedo();
+        return;
+      }
+      if (key === 'b' && !e.shiftKey) {
+        e.preventDefault();
+        const boldBtn = els.editorToolbar.querySelector('[data-cmd="bold"]');
+        if (boldBtn) applyEditorCommand(boldBtn);
+        return;
+      }
+      if (key === 'i' && !e.shiftKey) {
+        e.preventDefault();
+        const italicBtn = els.editorToolbar.querySelector('[data-cmd="italic"]');
+        if (italicBtn) applyEditorCommand(italicBtn);
+      }
+    });
+
+    els.docContent.addEventListener('keyup', syncCurrentCursorSelection);
+    els.docContent.addEventListener('mouseup', syncCurrentCursorSelection);
+    els.docContent.addEventListener('touchend', syncCurrentCursorSelection, { passive: true });
+    els.docContent.addEventListener('select', syncCurrentCursorSelection);
+
     els.docContent.addEventListener('compositionstart', () => {
+      syncCurrentCursorSelection();
       isComposing = true;
     });
 
@@ -906,8 +1268,9 @@
       syncMarkdownOverlay();
       const doc = getActiveDoc();
       if (!doc) return;
+      recordDocEdit(doc, 'ime');
       doc.contentMarkdown = els.docContent.value;
-      doc.updatedAt = Date.now();
+      doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
       updateWordCountAndTime(doc);
       PCW.scheduleSave(300);
     });
@@ -917,14 +1280,16 @@
       if (isComposing) return;
       const doc = getActiveDoc();
       if (!doc) return;
+      recordDocEdit(doc, pendingInputKind);
+      pendingInputKind = 'input';
       doc.contentMarkdown = els.docContent.value;
-      doc.updatedAt = Date.now();
+      doc.updatedAt = PCW.nextTimestamp(doc.updatedAt);
       updateWordCountAndTime(doc);
       PCW.scheduleSave(300);
     });
 
     els.editorScroll.addEventListener('click', (e) => {
-      if (e.target === els.editorScroll) {
+      if (e.target === els.editorScroll || e.target.classList.contains('md-editor-stack')) {
         els.docContent.focus();
       }
     });
@@ -947,6 +1312,16 @@
     });
 
     els.btnFocusMode.addEventListener('click', () => toggleFocusMode());
+    if (els.btnDocRevisions) {
+      els.btnDocRevisions.addEventListener('click', () => {
+        const doc = getActiveDoc();
+        if (doc && PCW.sync && PCW.sync.openDocumentRevisionsDialog) {
+          PCW.sync.openDocumentRevisionsDialog(doc, (restoredContent) => {
+            applyExternalContentWithUndo(doc.id, restoredContent);
+          });
+        }
+      });
+    }
     els.btnMoveDoc.addEventListener('click', () => {
       const doc = getActiveDoc();
       if (doc) promptMoveDoc(doc);
@@ -962,10 +1337,12 @@
         const target = PCW.state.documents.find((d) => d.id === pendingRemoteDocUpdate.id);
         if (target) {
           target.title = pendingRemoteDocUpdate.title;
-          target.contentMarkdown = pendingRemoteDocUpdate.contentMarkdown;
           target.folderId = pendingRemoteDocUpdate.folderId;
-          target.updatedAt = pendingRemoteDocUpdate.updatedAt;
-          PCW.writeCurrentToLocalStorage();
+          applyExternalContentWithUndo(target.id, pendingRemoteDocUpdate.contentMarkdown);
+          target.updatedAt = PCW.nextTimestamp(
+            Math.max(target.updatedAt || 0, pendingRemoteDocUpdate.updatedAt || 0)
+          );
+          PCW.saveStateNow();
         }
         hideRemoteDocBanner();
         renderTree();
@@ -996,6 +1373,7 @@
 
   function init() {
     cacheElements();
+    loadUndoTempSession();
     bindEvents();
     renderTree();
     renderEditor();
@@ -1006,6 +1384,7 @@
     refresh(options) {
       renderTree();
       renderEditor(options);
+      updateToolbarStates();
     },
     openDocument(docId) {
       selectDocument(docId);
@@ -1017,6 +1396,8 @@
     notifyRemoteDocConflict(remoteDoc) {
       showRemoteDocBanner(remoteDoc);
     },
+    onSaveSucceeded: cleanupUnneededUndoRecords,
+    updateRevisionsButtonState,
     resetTransientState,
     toggleFocusMode,
   };

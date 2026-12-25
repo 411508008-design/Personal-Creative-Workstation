@@ -1,15 +1,19 @@
-const CACHE_NAME = "pcw-cache-v1";
+const CACHE_NAME = "pcw-cache-v4";
 
 const APP_FILES = [
   "./",
   "./index.html",
   "./style.css",
-  "./app.js",
+  "./manifest.json",
+  "./cloud-config.js",
+  "./storage.js",
+  "./gdrive-sync.js",
   "./writing.js",
   "./graph.js",
-  "./storage.js",
-  "./firebase-config.js",
-  "./firebase-sync.js"
+  "./app.js",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-512.png"
 ];
 
 self.addEventListener("install", event => {
@@ -42,7 +46,7 @@ self.addEventListener("fetch", event => {
 
   const url = new URL(request.url);
 
-  // 不處理其他網域的請求，例如 Firebase API。
+  // 不快取跨網域 API 請求（如 Google Drive API 與 OAuth 端點）
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
