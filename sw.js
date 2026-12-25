@@ -1,4 +1,4 @@
-const CACHE_NAME = "pcw-cache-v4";
+const CACHE_NAME = "pcw-cache-v5";
 
 const APP_FILES = [
   "./",

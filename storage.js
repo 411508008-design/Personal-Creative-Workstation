@@ -649,6 +649,13 @@
   }
 
   async function writeFullWorkspaceToDb(state, extraKvWrites) {
+    if (extraKvWrites && extraKvWrites.syncMeta) {
+      syncMeta = extraKvWrites.syncMeta;
+    }
+    if (extraKvWrites && extraKvWrites.appMeta) {
+      appMeta = extraKvWrites.appMeta;
+    }
+
     if (useLocalStorageFallback || !dbInstance) {
       global.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(state));
       if (extraKvWrites && extraKvWrites.syncMeta) {
