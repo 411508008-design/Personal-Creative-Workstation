@@ -1171,15 +1171,36 @@
     await ensureWorkspaceFolders(meta);
     let uploadedCount = 0;
 
-    // 1. 刪除已確認移除的遠端文件與關聯圖檔案
-    for (const docId of remoteFilesToDelete.docs) {
-      const ref = remoteRefs.docs[docId];
-      if (ref && ref.id) {
-        await trashDriveFile(ref.id);
-        delete remoteRefs.docs[docId];
-        uploadedCount += 1;
-      }
-    }
+    const remoteDocMap = new Map((remoteState.documents || []).map((d) => [d.id, d]));
+    const docsToUpload = mergedState.documents.filter((doc) => {
+      const rDoc = remoteDocMap.get(doc.id);
+      if (!rDoc || !remoteRefs.docs[doc.id]) return true;
+      return PCW.serializeEntityForDiff('documents', doc) !== PCW.serializeEntityForDiff('documents', rDoc);
+    });
+
+    const mergedNodesStr = serializeSharedNodesShard(mergedState);
+    const remoteNodesStr = serializeSharedNodesShard(remoteState);
+    const shouldUploadNodes = !remoteRefs.sharedNodes || mergedNodesStr !== remoteNodesStr;
+
+    const remoteGraphMap = new Map((remoteState.graphs || []).map((g) => [g.id, g]));
+    const graphsToUpload = mergedState.graphs.filter((graph) => {
+      const rGraph = remoteGraphMap.get(graph.id);
+      if (!rGraph || !remoteRefs.graphs[graph.id]) return true;
+      return serializeGraphShard(mergedState, graph) !== serializeGraphShard(remoteState, rGraph);
+    });
+
+    const willMutateChildShards =
+      remoteFilesToDelete.docs.size > 0 ||
+      remoteFilesToDelete.graphs.size > 0 ||
+      docsToUpload.length > 0 ||
+      shouldUploadNodes ||
+      graphsToUpload.length > 0;
+
+    const mergedMetaStr = serializeWorkspaceMetaShard(mergedState);
+    const remoteMetaStr = serializeWorkspaceMetaShard(remoteState);
+    const shouldUploadMeta = !remoteRefs.meta || mergedMetaStr !== remoteMetaStr || willMutateChildShards;
+
+    // 1. 刪除已確認移除的遠端關聯圖與文件檔案（先刪關聯圖再刪文件，避免殘留孤立參照）
     for (const graphId of remoteFilesToDelete.graphs) {
       const ref = remoteRefs.graphs[graphId];
       if (ref && ref.id) {
@@ -1188,15 +1209,29 @@
         uploadedCount += 1;
       }
     }
+    for (const docId of remoteFilesToDelete.docs) {
+      const ref = remoteRefs.docs[docId];
+      if (ref && ref.id) {
+        await trashDriveFile(ref.id);
+        delete remoteRefs.docs[docId];
+        uploadedCount += 1;
+      }
+    }
 
-    // 2. 上傳有異動或新建立的文件分片 doc_<id>.json
-    const remoteDocMap = new Map((remoteState.documents || []).map((d) => [d.id, d]));
-    const docsToUpload = mergedState.documents.filter((doc) => {
-      const rDoc = remoteDocMap.get(doc.id);
-      if (!rDoc || !remoteRefs.docs[doc.id]) return true;
-      return PCW.serializeEntityForDiff('documents', doc) !== PCW.serializeEntityForDiff('documents', rDoc);
-    });
+    // 2. 先上傳工作區資料夾與索引分片 workspace-meta.json（確保新資料夾先於其內部文件到位）
+    if (shouldUploadMeta) {
+      const res = await uploadMultipartFile({
+        fileId: remoteRefs.meta ? remoteRefs.meta.id : null,
+        name: 'workspace-meta.json',
+        parentId: meta.rootFolderId,
+        contentStr: mergedMetaStr,
+        appProperties: { pcwApp: 'PCW', pcwType: 'meta' },
+      });
+      remoteRefs.meta = toFileRef(res);
+      uploadedCount += 1;
+    }
 
+    // 3. 上傳有異動或新建立的文件分片 doc_<id>.json（先於文件節點到位）
     for (let i = 0; i < docsToUpload.length; i += 4) {
       const batch = docsToUpload.slice(i, i + 4);
       await Promise.all(
@@ -1226,10 +1261,8 @@
       );
     }
 
-    // 3. 上傳有異動的共用節點分片 shared-nodes.json
-    const mergedNodesStr = serializeSharedNodesShard(mergedState);
-    const remoteNodesStr = serializeSharedNodesShard(remoteState);
-    if (!remoteRefs.sharedNodes || mergedNodesStr !== remoteNodesStr) {
+    // 4. 上傳有異動的共用節點分片 shared-nodes.json（先於關聯圖擺放與連線到位）
+    if (shouldUploadNodes) {
       const res = await uploadMultipartFile({
         fileId: remoteRefs.sharedNodes ? remoteRefs.sharedNodes.id : null,
         name: 'shared-nodes.json',
@@ -1241,14 +1274,7 @@
       uploadedCount += 1;
     }
 
-    // 4. 上傳有異動的關聯圖分片 graph_<id>.json
-    const remoteGraphMap = new Map((remoteState.graphs || []).map((g) => [g.id, g]));
-    const graphsToUpload = mergedState.graphs.filter((graph) => {
-      const rGraph = remoteGraphMap.get(graph.id);
-      if (!rGraph || !remoteRefs.graphs[graph.id]) return true;
-      return serializeGraphShard(mergedState, graph) !== serializeGraphShard(remoteState, rGraph);
-    });
-
+    // 5. 最後上傳有異動的關聯圖分片 graph_<id>.json（此時節點與關聯文件皆已完整存在）
     for (let i = 0; i < graphsToUpload.length; i += 4) {
       const batch = graphsToUpload.slice(i, i + 4);
       await Promise.all(
@@ -1265,21 +1291,6 @@
           uploadedCount += 1;
         })
       );
-    }
-
-    // 5. 上傳工作區索引與資料夾分片 workspace-meta.json
-    const mergedMetaStr = serializeWorkspaceMetaShard(mergedState);
-    const remoteMetaStr = serializeWorkspaceMetaShard(remoteState);
-    if (!remoteRefs.meta || mergedMetaStr !== remoteMetaStr || uploadedCount > 0) {
-      const res = await uploadMultipartFile({
-        fileId: remoteRefs.meta ? remoteRefs.meta.id : null,
-        name: 'workspace-meta.json',
-        parentId: meta.rootFolderId,
-        contentStr: mergedMetaStr,
-        appProperties: { pcwApp: 'PCW', pcwType: 'meta' },
-      });
-      remoteRefs.meta = toFileRef(res);
-      uploadedCount += 1;
     }
 
     if (uploadedCount > 0) {
@@ -1532,21 +1543,130 @@
     });
   }
 
-  function promptFirstLinkStrategy(remoteState) {
+  function promptConfirmLocalOverwriteCloud(remoteState) {
+    return new Promise((resolve) => {
+      PCW.openDialog({
+        title: '再次確認：確定要以本機資料覆蓋雲端嗎？',
+        message:
+          `警告：此操作會將您 Google Drive 上的既有資料（共 ${remoteState.documents.length} 篇文件、${remoteState.folders.length} 個資料夾、${remoteState.graphs.length} 張關聯圖）移至雲端硬碟垃圾桶，` +
+          `並完全改以此裝置本機目前的資料（共 ${PCW.state.documents.length} 篇文件、${PCW.state.graphs.length} 張關聯圖）取代！\n\n` +
+          '若您是在新裝置上想開啟雲端原有的舊資料，請按「返回重選」，並改選「僅使用雲端資料」或「合併本地與雲端資料」。',
+        confirmText: '確定覆蓋雲端資料',
+        cancelText: '返回重選',
+        danger: true,
+        onConfirm: () => resolve(true),
+        onCancel: () => resolve(false),
+      });
+    });
+  }
+
+  function promptFirstLinkStrategyOnce(remoteState, defaultStrategy) {
+    const initialChoice = defaultStrategy || 'merge';
     return new Promise((resolve) => {
       PCW.openDialog({
         title: '本地與 Google Drive 皆有資料',
         message:
           `此裝置本地已有 ${PCW.state.documents.length} 篇文件與 ${PCW.state.graphs.length} 張關聯圖，` +
-          `而您的 Google Drive 內也有 ${remoteState.documents.length} 篇文件與 ${remoteState.graphs.length} 張關聯圖。\n請選擇同步整合方式（執行前系統會自動建立本機備份快照）：`,
-        confirmText: '合併本地與雲端資料',
-        cancelText: '以本地資料覆蓋雲端',
-        extraActionText: '僅使用雲端資料（覆蓋本地）',
-        onConfirm: () => resolve('merge'),
-        onExtraAction: () => resolve('cloudOnly'),
-        onCancel: () => resolve('localOnly'),
+          `而您的 Google Drive 內也有 ${remoteState.documents.length} 篇文件與 ${remoteState.graphs.length} 張關聯圖。\n請選擇同步整合方式（執行前系統已自動建立本機備份快照）：`,
+        fields: [
+          {
+            name: 'strategy',
+            label: '同步整合方式',
+            type: 'custom',
+            value: initialChoice,
+            render(container, hiddenInput) {
+              const choices = [
+                {
+                  value: 'merge',
+                  title: '合併本地與雲端資料（建議）',
+                  desc: '保留兩邊的所有文件、資料夾與關聯圖，不刪除任何一方內容。',
+                },
+                {
+                  value: 'cloudOnly',
+                  title: '僅使用雲端資料（載入舊資料，覆蓋此裝置）',
+                  desc: '適合換新裝置時直接載入 Google Drive 既有內容（本機現有資料仍可從本機快照還原）。',
+                },
+                {
+                  value: 'localOnly',
+                  title: '以本機資料覆蓋雲端（危險）',
+                  desc: '將 Google Drive 上的舊檔案移至雲端垃圾桶，完全改以此裝置目前內容取代（下一步需二次確認）。',
+                  danger: true,
+                },
+              ];
+
+              const listWrap = document.createElement('div');
+              listWrap.className = 'sync-strategy-list';
+
+              const optionEls = [];
+              function updateSelectedVisual(val) {
+                hiddenInput.value = val;
+                optionEls.forEach((entry) => {
+                  const active = entry.value === val;
+                  entry.card.classList.toggle('is-selected', active);
+                  entry.radio.checked = active;
+                });
+              }
+
+              choices.forEach((ch) => {
+                const card = document.createElement('label');
+                card.className = `sync-strategy-card ${ch.danger ? 'is-danger' : ''}`;
+
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'pcw_sync_strategy_radio';
+                radio.value = ch.value;
+                radio.checked = ch.value === initialChoice;
+                radio.addEventListener('change', () => {
+                  if (radio.checked) updateSelectedVisual(ch.value);
+                });
+
+                const textWrap = document.createElement('div');
+                textWrap.className = 'sync-strategy-body';
+
+                const titleEl = document.createElement('div');
+                titleEl.className = 'sync-strategy-title';
+                titleEl.textContent = ch.title;
+
+                const descEl = document.createElement('div');
+                descEl.className = 'sync-strategy-desc';
+                descEl.textContent = ch.desc;
+
+                textWrap.append(titleEl, descEl);
+                card.append(radio, textWrap);
+                listWrap.appendChild(card);
+                optionEls.push({ value: ch.value, card, radio });
+              });
+
+              updateSelectedVisual(initialChoice);
+              container.appendChild(listWrap);
+            },
+          },
+        ],
+        confirmText: '繼續',
+        cancelText: '取消連結',
+        onConfirm: (values) => resolve(values.strategy || 'merge'),
+        onCancel: () => resolve('cancel'),
       });
     });
+  }
+
+  async function promptFirstLinkStrategy(remoteState) {
+    let lastSelected = 'merge';
+    while (true) {
+      const choice = await promptFirstLinkStrategyOnce(remoteState, lastSelected);
+      if (choice === 'cancel') {
+        return 'cancel';
+      }
+      if (choice === 'localOnly') {
+        lastSelected = 'localOnly';
+        const confirmed = await promptConfirmLocalOverwriteCloud(remoteState);
+        if (confirmed) {
+          return 'localOnly';
+        }
+        continue;
+      }
+      return choice;
+    }
   }
 
   async function connectGoogleDriveInteractive() {
@@ -1590,15 +1710,22 @@
       const catalog = await scanAllRemotePcwFiles(meta);
       const { state: remoteState, refs: remoteRefs } = await fetchFullRemoteState(catalog);
 
-      const localHasData = PCW.hasAnyUserContent(PCW.state);
+      const isUntouchedWelcome = Boolean(
+        PCW.storage.isUntouchedWelcomeState && PCW.storage.isUntouchedWelcomeState(PCW.state)
+      );
+      const localHasCustomData = PCW.hasAnyUserContent(PCW.state) && !isUntouchedWelcome;
       const remoteHasData = PCW.hasAnyUserContent(remoteState);
 
       let targetState = PCW.state;
       let baselineRemote = remoteState;
 
-      if (localHasData && remoteHasData) {
+      if (localHasCustomData && remoteHasData) {
         await PCW.storage.createBackupSnapshot('首次連結 Google Drive 合併前備份');
         const strategy = await promptFirstLinkStrategy(remoteState);
+        if (strategy === 'cancel') {
+          PCW.setStatus('已儲存（本機）', false);
+          return;
+        }
         if (strategy === 'cloudOnly') {
           targetState = remoteState;
         } else if (strategy === 'localOnly') {
@@ -1626,7 +1753,8 @@
           const { mergedState } = reconcileThreeWay(emptyBase, emptyTombs, PCW.state, remoteState);
           targetState = mergedState;
         }
-      } else if (!localHasData && remoteHasData) {
+      } else if (!localHasCustomData && remoteHasData) {
+        // 若本地為空，或僅有完全未修改過的預設歡迎範本，直接無感載入雲端既有資料而不覆蓋或重複上傳範本
         targetState = remoteState;
       }
 
@@ -1638,9 +1766,11 @@
       meta.baseSnapshot = buildBaseSnapshotFromState(targetState);
       meta.lastSyncAt = Date.now();
 
+      // 僅在確認完成首次雲端同步與狀態寫入時，才一併清除 welcomeBaseline（若中途取消或網路失敗則完整保留）
+      const nextAppMeta = { ...PCW.storage.getAppMeta(), welcomeBaseline: null };
       PCW.state = targetState;
       await PCW.storage.saveSyncMeta(meta);
-      await PCW.writeFullWorkspaceToDb(PCW.state, { syncMeta: meta });
+      await PCW.writeFullWorkspaceToDb(PCW.state, { syncMeta: meta, appMeta: nextAppMeta });
 
       renderAuthUi(meta);
       PCW.writing.resetTransientState();

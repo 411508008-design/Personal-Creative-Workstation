@@ -921,6 +921,13 @@
       els.nodesLayer.appendChild(el);
     });
 
+    if (nodes.length > 0 && PCW.hasSavedLocalGraphView && !PCW.hasSavedLocalGraphView(graph.id)) {
+      const rect = els.viewport.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        fitView(graph, { maxZoom: 1 });
+      }
+    }
+
     updateAllEdgesGeometry(graph);
     renderInspector();
   }
@@ -955,6 +962,7 @@
           updatedAt: now,
         };
         PCW.state.graphs.push(graph);
+        PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
         PCW.state.ui.activeGraphId = graph.id;
         PCW.state.ui.updatedAt = now;
         PCW.saveStateNow();
@@ -1606,7 +1614,7 @@
     PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
   }
 
-  function fitView(graph) {
+  function fitView(graph, options) {
     const nodes = getGraphNodes(graph.id);
     if (nodes.length === 0) {
       resetView(graph);
@@ -1631,8 +1639,12 @@
 
     const boxW = Math.max(100, maxX - minX);
     const boxH = Math.max(100, maxY - minY);
-    const pad = 70;
-    const zoom = clampZoom(Math.min((rect.width - pad * 2) / boxW, (rect.height - pad * 2) / boxH, 1.15));
+    const defaultPad = isMobileViewport() ? 28 : 64;
+    const pad = options && Number.isFinite(Number(options.padding)) ? Number(options.padding) : defaultPad;
+    const maxZoom = options && Number.isFinite(Number(options.maxZoom)) ? Number(options.maxZoom) : 1.15;
+    const availW = Math.max(80, rect.width - pad * 2);
+    const availH = Math.max(80, rect.height - pad * 2);
+    const zoom = clampZoom(Math.min(availW / boxW, availH / boxH, maxZoom));
 
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;

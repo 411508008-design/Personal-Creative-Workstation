@@ -13,6 +13,7 @@
 
   const FALLBACK_LS_KEY = 'pcw_v5_fallback_workspace';
   const FALLBACK_SYNC_KEY = 'pcw_v5_fallback_sync_meta';
+  const FALLBACK_APP_META_KEY = 'pcw_v5_fallback_app_meta';
   const GRAPH_VIEW_KEY = 'pcw_v4_graph_views';
 
   // 舊版 localStorage 鍵值（僅用於首次自動升級遷移至 IndexedDB）
@@ -20,6 +21,8 @@
   const LEGACY_V4_KEY = 'pcw_v4';
   const LEGACY_V3_KEY = 'pcw3';
   const LEGACY_USER_PREFIX = 'pcw_v4_user_';
+  const LEGACY_GUEST_MIGRATED_KEY = 'pcw_v4_guest_migrated_for';
+  const GDRIVE_CLIENT_ID_KEY = 'pcw_gdrive_client_id';
 
   const COLLECTIONS = ['folders', 'documents', 'graphs', 'nodes', 'graphNodes', 'edges'];
   const MAX_ROLLING_BACKUPS = 8;
@@ -37,6 +40,8 @@
     migratedFromFirebaseAt: 0,
     hadLegacyData: false,
     upgradeNoticeDismissed: false,
+    welcomeSeededAt: 0,
+    welcomeBaseline: null,
   };
   let broadcastChannel = null;
   const tabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -144,6 +149,12 @@
     }
   }
 
+  function hasSavedLocalGraphView(graphId) {
+    if (!graphId) return false;
+    const views = loadLocalGraphViews();
+    return Boolean(views && Object.prototype.hasOwnProperty.call(views, graphId));
+  }
+
   function saveLocalGraphView(graphId, panX, panY, zoom) {
     if (!graphId) return;
     try {
@@ -155,6 +166,24 @@
       };
       global.localStorage.setItem(GRAPH_VIEW_KEY, JSON.stringify(views));
     } catch (_) {}
+  }
+
+  function preserveExplicitGraphViewsFromRaw(rawSource) {
+    const data = rawSource && rawSource.data ? rawSource.data : rawSource;
+    if (!data || !Array.isArray(data.graphs)) return;
+    data.graphs.forEach((g) => {
+      if (!g || !g.id) return;
+      const gId = String(g.id);
+      if (hasSavedLocalGraphView(gId)) return;
+      const px = Number(g.panX);
+      const py = Number(g.panY);
+      const zm = Number(g.zoom);
+      const hasCustomPan = (Number.isFinite(px) && px !== 0) || (Number.isFinite(py) && py !== 0);
+      const hasCustomZoom = Number.isFinite(zm) && zm !== 1;
+      if (hasCustomPan || hasCustomZoom) {
+        saveLocalGraphView(gId, px, py, zm);
+      }
+    });
   }
 
   function htmlToMarkdown(html) {
@@ -626,9 +655,13 @@
 
   function idbPutKv(key, value) {
     if (useLocalStorageFallback || !dbInstance) {
-      if (key === KV_SYNC_META_KEY) {
-        global.localStorage.setItem(FALLBACK_SYNC_KEY, JSON.stringify(value));
-      }
+      try {
+        if (key === KV_SYNC_META_KEY) {
+          global.localStorage.setItem(FALLBACK_SYNC_KEY, JSON.stringify(value));
+        } else if (key === KV_APP_META_KEY) {
+          global.localStorage.setItem(FALLBACK_APP_META_KEY, JSON.stringify(value));
+        }
+      } catch (_) {}
       return Promise.resolve();
     }
     return new Promise((resolve, reject) => {
@@ -657,10 +690,15 @@
     }
 
     if (useLocalStorageFallback || !dbInstance) {
-      global.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(state));
-      if (extraKvWrites && extraKvWrites.syncMeta) {
-        global.localStorage.setItem(FALLBACK_SYNC_KEY, JSON.stringify(extraKvWrites.syncMeta));
-      }
+      try {
+        global.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(state));
+        if (extraKvWrites && extraKvWrites.syncMeta) {
+          global.localStorage.setItem(FALLBACK_SYNC_KEY, JSON.stringify(extraKvWrites.syncMeta));
+        }
+        if (extraKvWrites && extraKvWrites.appMeta) {
+          global.localStorage.setItem(FALLBACK_APP_META_KEY, JSON.stringify(extraKvWrites.appMeta));
+        }
+      } catch (_) {}
       rebuildPersistedMapFromState(state);
       return;
     }
@@ -993,6 +1031,9 @@
   }
 
   async function replaceOrMergeWorkspace(incomingRaw, mode) {
+    if (mode !== 'merge-remap') {
+      preserveExplicitGraphViewsFromRaw(incomingRaw);
+    }
     const incoming = normalizeState(incomingRaw && incomingRaw.data ? incomingRaw.data : incomingRaw);
     const now = nextTimestamp();
 
@@ -1030,14 +1071,45 @@
     return PCW.state;
   }
 
+  function hasAnyPriorLocalStorageFootprint() {
+    try {
+      const ls = global.localStorage;
+      if (!ls) return false;
+      const directKeys = [
+        FALLBACK_LS_KEY,
+        FALLBACK_SYNC_KEY,
+        FALLBACK_APP_META_KEY,
+        GRAPH_VIEW_KEY,
+        LEGACY_GUEST_KEY,
+        LEGACY_V4_KEY,
+        LEGACY_V3_KEY,
+        LEGACY_GUEST_MIGRATED_KEY,
+        GDRIVE_CLIENT_ID_KEY,
+      ];
+      for (let i = 0; i < directKeys.length; i += 1) {
+        if (ls.getItem(directKeys[i]) !== null) {
+          return true;
+        }
+      }
+      for (let i = 0; i < ls.length; i += 1) {
+        const key = ls.key(i);
+        if (key && (key.startsWith(LEGACY_USER_PREFIX) || key.startsWith('firebase:'))) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
   // ---------------- 多分頁同步與初始化 ----------------
 
   async function loadWorkspaceFromIdb() {
-    const [entities, uiRow, syncRow, appRow] = await Promise.all([
+    const [entities, uiRow, syncRow, appRow, backups] = await Promise.all([
       idbGetAll(STORE_ENTITIES),
       idbGet(STORE_KV, KV_UI_KEY),
       idbGet(STORE_KV, KV_SYNC_META_KEY),
       idbGet(STORE_KV, KV_APP_META_KEY),
+      idbGetAll(STORE_BACKUPS),
     ]);
 
     const raw = createEmptyState();
@@ -1063,7 +1135,13 @@
 
     const state = normalizeState(raw);
     rebuildPersistedMapFromState(state);
-    return { state, hasExistingIdbRecords: entities.length > 0 || Boolean(uiRow) || Boolean(appRow) };
+    const hasExistingIdbRecords =
+      entities.length > 0 ||
+      Boolean(uiRow) ||
+      Boolean(syncRow) ||
+      Boolean(appRow) ||
+      (Array.isArray(backups) && backups.length > 0);
+    return { state, hasExistingIdbRecords };
   }
 
   function notifyOtherTabs() {
@@ -1101,20 +1179,24 @@
       const { state, hasExistingIdbRecords } = await loadWorkspaceFromIdb();
 
       if (!hasExistingIdbRecords) {
+        const hadPriorLsFootprint = hasAnyPriorLocalStorageFootprint();
         // 首次啟動新版 IndexedDB：自動檢查並無痛搬遷舊版 localStorage 資料
         const { userEntries, guestState } = collectLegacyLocalStorageStates();
         let migratedState = createEmptyState();
 
         if (userEntries.length > 0) {
           migratedState = userEntries[0].state;
+          preserveExplicitGraphViewsFromRaw(migratedState);
           await createBackupSnapshot('舊版帳號本機快取自動備份', migratedState);
           for (let i = 1; i < userEntries.length; i += 1) {
+            preserveExplicitGraphViewsFromRaw(userEntries[i].state);
             await createBackupSnapshot(`舊版其他帳號本機快取備份 (${i + 1})`, userEntries[i].state);
             migratedState = mergeTwoStatesById(migratedState, userEntries[i].state);
           }
           if (guestState) {
+            preserveExplicitGraphViewsFromRaw(guestState);
             await createBackupSnapshot('舊版訪客本機資料備份', guestState);
-            const migratedFor = global.localStorage.getItem('pcw_v4_guest_migrated_for');
+            const migratedFor = global.localStorage.getItem(LEGACY_GUEST_MIGRATED_KEY);
             if (!migratedFor) {
               const remappedGuest = remapStateIdsForMerge(guestState);
               migratedState = mergeTwoStatesById(migratedState, remappedGuest);
@@ -1123,6 +1205,7 @@
           appMeta.hadLegacyData = true;
         } else if (guestState) {
           migratedState = guestState;
+          preserveExplicitGraphViewsFromRaw(guestState);
           await createBackupSnapshot('舊版訪客本機資料自動備份', guestState);
           appMeta.hadLegacyData = true;
         }
@@ -1135,6 +1218,16 @@
           if (hadFirebaseAuthKey) {
             appMeta.hadLegacyData = true;
           }
+        }
+
+        // 僅在確認為完全無任何舊版／既有本機紀錄的真正新環境時，才自動注入歡迎資料與範例關聯圖
+        const isBrandNewEnvironment =
+          !hadPriorLsFootprint && !appMeta.hadLegacyData && !hasAnyUserContent(migratedState);
+
+        if (isBrandNewEnvironment && PCW.welcome && typeof PCW.welcome.createWelcomeWorkspace === 'function') {
+          migratedState = PCW.welcome.createWelcomeWorkspace();
+          appMeta.welcomeSeededAt = Date.now();
+          appMeta.welcomeBaseline = PCW.welcome.buildWelcomeBaseline(migratedState);
         }
 
         appMeta.migratedFromLocalStorageAt = Date.now();
@@ -1150,17 +1243,32 @@
       console.warn('IndexedDB 無法使用，自動降級為 localStorage 備援模式：', err);
       useLocalStorageFallback = true;
       try {
+        const hadPriorLsFootprint = hasAnyPriorLocalStorageFootprint();
         const raw = global.localStorage.getItem(FALLBACK_LS_KEY);
         const syncRaw = global.localStorage.getItem(FALLBACK_SYNC_KEY);
+        const appRaw = global.localStorage.getItem(FALLBACK_APP_META_KEY);
         if (syncRaw) {
           syncMeta = { ...createDefaultSyncMeta(), ...JSON.parse(syncRaw) };
+        }
+        if (appRaw) {
+          appMeta = { ...appMeta, ...JSON.parse(appRaw) };
         }
         if (raw) {
           PCW.state = normalizeState(JSON.parse(raw));
         } else {
           const { userEntries, guestState } = collectLegacyLocalStorageStates();
-          PCW.state = userEntries[0]?.state || guestState || createEmptyState();
+          if (userEntries[0]?.state || guestState) {
+            PCW.state = userEntries[0]?.state || guestState;
+            preserveExplicitGraphViewsFromRaw(PCW.state);
+          } else if (!hadPriorLsFootprint && PCW.welcome && typeof PCW.welcome.createWelcomeWorkspace === 'function') {
+            PCW.state = PCW.welcome.createWelcomeWorkspace();
+            appMeta.welcomeSeededAt = Date.now();
+            appMeta.welcomeBaseline = PCW.welcome.buildWelcomeBaseline(PCW.state);
+          } else {
+            PCW.state = createEmptyState();
+          }
           global.localStorage.setItem(FALLBACK_LS_KEY, JSON.stringify(PCW.state));
+          global.localStorage.setItem(FALLBACK_APP_META_KEY, JSON.stringify(appMeta));
         }
       } catch (_) {
         PCW.state = createEmptyState();
@@ -1287,6 +1395,44 @@
     await idbPutKv(KV_APP_META_KEY, appMeta);
   }
 
+  function isUntouchedWelcomeState(targetState) {
+    if (!appMeta || !appMeta.welcomeBaseline) return false;
+    if (!PCW.welcome || typeof PCW.welcome.isUntouchedWelcomeWorkspace !== 'function') return false;
+    return PCW.welcome.isUntouchedWelcomeWorkspace(targetState || PCW.state, appMeta.welcomeBaseline);
+  }
+
+  async function appendWelcomeSampleWorkspace() {
+    if (!PCW.welcome || typeof PCW.welcome.createWelcomeWorkspace !== 'function') {
+      return null;
+    }
+    if (hasAnyUserContent(PCW.state)) {
+      await createBackupSnapshot('重新載入教學範例前自動備份');
+    }
+
+    const sample = PCW.welcome.createWelcomeWorkspace({ existingState: PCW.state });
+    const combined = createEmptyState();
+    COLLECTIONS.forEach((col) => {
+      combined[col] = (PCW.state[col] || []).concat(sample[col] || []);
+    });
+
+    const sampleFolderIds = new Set((sample.folders || []).map((f) => f.id));
+    const prevCollapsed = Array.isArray(PCW.state.ui?.collapsedFolderIds)
+      ? PCW.state.ui.collapsedFolderIds.filter((id) => !sampleFolderIds.has(id))
+      : [];
+
+    combined.ui = {
+      activeView: 'write',
+      activeDocId: sample.ui.activeDocId || PCW.state.ui?.activeDocId || null,
+      activeGraphId: sample.ui.activeGraphId || PCW.state.ui?.activeGraphId || null,
+      collapsedFolderIds: prevCollapsed,
+      updatedAt: nextTimestamp(),
+    };
+
+    PCW.state = normalizeState(combined);
+    await saveStateNow({ immediate: true, reason: 'reloadWelcome' });
+    return sample;
+  }
+
   // 初始化預設記憶體空狀態，實際資料由 app.js 呼叫 await PCW.initStorage() 載入
   PCW.state = createEmptyState();
   PCW.COLLECTIONS = COLLECTIONS;
@@ -1297,6 +1443,7 @@
   PCW.escapeHtml = escapeHtml;
   PCW.stripHtml = stripHtml;
   PCW.htmlToMarkdown = htmlToMarkdown;
+  PCW.hasSavedLocalGraphView = hasSavedLocalGraphView;
   PCW.saveLocalGraphView = saveLocalGraphView;
   PCW.getUtf8ByteLength = getUtf8ByteLength;
   PCW.formatTime = formatTime;
@@ -1319,6 +1466,8 @@
     createDefaultSyncMeta,
     getAppMeta: () => appMeta,
     saveAppMeta,
+    isUntouchedWelcomeState,
+    appendWelcomeSampleWorkspace,
     createBackupSnapshot,
     listBackupSnapshots,
     restoreBackupSnapshot,

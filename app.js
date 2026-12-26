@@ -485,12 +485,34 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  function promptReloadWelcomeSample() {
+    openDialog({
+      title: '重新載入教學範例',
+      message:
+        '將在目前工作區中新增一份全新的「歡迎使用 PCW」教學資料夾與「範例關聯圖」。\n此操作不會覆蓋、修改或刪除您現有的任何文件與關聯圖（若目前已有內容，執行前也會自動建立本機快照）。',
+      confirmText: '載入教學範例',
+      onConfirm: async () => {
+        if (!PCW.storage || typeof PCW.storage.appendWelcomeSampleWorkspace !== 'function') return;
+        const added = await PCW.storage.appendWelcomeSampleWorkspace();
+        if (added) {
+          switchView('write');
+          PCW.writing.refresh();
+          PCW.graph.refresh();
+          if (!(PCW.sync && PCW.sync.isLinked && PCW.sync.isLinked())) {
+            PCW.setStatus('已載入教學範例', false);
+          }
+        }
+      },
+    });
+  }
+
   function openBackupContextMenu(x, y) {
     openContextMenu(x, y, [
       { label: '匯出完整 JSON 備份檔', onClick: () => PCW.storage.exportJsonBackup('pcw-backup') },
       { label: '匯入 JSON 備份檔…', onClick: () => els.backupFileInput && els.backupFileInput.click() },
       { label: '還原本機自動快照…', onClick: () => promptRestoreLocalSnapshot() },
       { divider: true },
+      { label: '重新載入教學範例…', onClick: () => promptReloadWelcomeSample() },
       { label: '從舊版 Firebase 一次性備份並遷移…', onClick: () => startLegacyFirebaseMigration() },
     ]);
   }

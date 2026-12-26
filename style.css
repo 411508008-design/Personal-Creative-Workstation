@@ -1337,6 +1337,72 @@ body.theme-dark .doc-picker-doc.is-selected .doc-picker-doc-path {
   border-color: var(--blue);
 }
 
+.sync-strategy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.sync-strategy-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.sync-strategy-card:hover {
+  background: var(--surface-muted);
+}
+
+.sync-strategy-card.is-selected {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.sync-strategy-card.is-danger.is-selected {
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+
+.dialog-fields .field .sync-strategy-card input[type="radio"] {
+  display: inline-block;
+  width: auto;
+  margin: 3px 0 0;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.sync-strategy-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sync-strategy-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.sync-strategy-card.is-danger .sync-strategy-title {
+  color: var(--red);
+}
+
+.sync-strategy-desc {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 /* Auth & Sync UI */
 .auth-area {
   display: flex;

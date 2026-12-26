@@ -1,4 +1,4 @@
-const CACHE_NAME = "pcw-cache-v7";
+const CACHE_NAME = "pcw-cache-v8";
 
 const APP_FILES = [
   "./",
@@ -7,6 +7,7 @@ const APP_FILES = [
   "./manifest.json",
   "./cloud-config.js",
   "./storage.js",
+  "./welcome-data.js",
   "./gdrive-sync.js",
   "./writing.js",
   "./graph.js",
