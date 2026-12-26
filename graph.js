@@ -16,6 +16,7 @@
   let linkSourceNodeId = null;
   let activeDrag = null;
   let activePan = null;
+  let pendingGraphRefresh = false;
   let longPressTimer = null;
   const activeTouches = new Map();
   let multiTouchGesture = false;
@@ -713,6 +714,14 @@
     }
   }
 
+  function flushPendingGraphRefresh() {
+    if (pendingGraphRefresh && !activeDrag && !activePan && !multiTouchGesture) {
+      pendingGraphRefresh = false;
+      renderGraphList();
+      renderGraphCanvas();
+    }
+  }
+
   function bindNodeEvents(el, nodeId) {
     el.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -775,8 +784,9 @@
       gn.x = Math.round(activeDrag.startX + dxScreen / graph.zoom);
       gn.y = Math.round(activeDrag.startY + dyScreen / graph.zoom);
       gn.updatedAt = PCW.nextTimestamp();
-      el.style.left = `${gn.x}px`;
-      el.style.top = `${gn.y}px`;
+      const liveEl = nodeDomMap.get(nodeId) || el;
+      liveEl.style.left = `${gn.x}px`;
+      liveEl.style.top = `${gn.y}px`;
       updateEdgesForNode(graph, nodeId);
     });
 
@@ -786,12 +796,16 @@
       const didMove = activeDrag.moved;
       const wasLongPressed = activeDrag.longPressed;
       activeDrag = null;
-      el.classList.remove('is-dragging');
+      const liveEl = nodeDomMap.get(nodeId) || el;
+      liveEl.classList.remove('is-dragging');
       try {
         if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       } catch (_) {}
 
-      if (wasLongPressed || multiTouchGesture) return;
+      if (wasLongPressed || multiTouchGesture) {
+        flushPendingGraphRefresh();
+        return;
+      }
 
       if (didMove) {
         // 拖曳節點：只移動節點，不額外切換選取或開啟面板
@@ -802,6 +816,7 @@
         // 單擊節點：只選取節點並顯示詳細資訊
         setSelection('node', nodeId, { pointerType: e.pointerType });
       }
+      flushPendingGraphRefresh();
     });
 
     el.addEventListener('pointercancel', (e) => {
@@ -809,13 +824,15 @@
       if (!activeDrag || activeDrag.nodeId !== nodeId || activeDrag.pointerId !== e.pointerId) return;
       const didMove = activeDrag.moved;
       activeDrag = null;
-      el.classList.remove('is-dragging');
+      const liveEl = nodeDomMap.get(nodeId) || el;
+      liveEl.classList.remove('is-dragging');
       try {
         if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       } catch (_) {}
       if (didMove && !multiTouchGesture) {
         PCW.saveStateNow({ reason: 'graphNodeMove' });
       }
+      flushPendingGraphRefresh();
     });
 
     el.addEventListener('contextmenu', (e) => {
@@ -1876,6 +1893,7 @@
         // 單擊空白畫布：取消選取並收合面板
         setSelection(null, null);
       }
+      flushPendingGraphRefresh();
     });
 
     els.viewport.addEventListener('pointercancel', (e) => {
@@ -1893,6 +1911,7 @@
         const graph = getActiveGraph();
         if (graph) PCW.saveLocalGraphView(graph.id, graph.panX, graph.panY, graph.zoom);
       }
+      flushPendingGraphRefresh();
     });
 
     els.viewport.addEventListener(
@@ -2084,6 +2103,7 @@
     cancelLongPress();
     activeDrag = null;
     activePan = null;
+    pendingGraphRefresh = false;
     activeTouches.clear();
     multiTouchGesture = false;
     pinchState = null;
@@ -2111,7 +2131,15 @@
 
   PCW.graph = {
     init,
+    isInteracting() {
+      return Boolean(activeDrag || activePan || multiTouchGesture);
+    },
     refresh() {
+      if (activeDrag || activePan || multiTouchGesture) {
+        pendingGraphRefresh = true;
+        return;
+      }
+      pendingGraphRefresh = false;
       renderGraphList();
       renderGraphCanvas();
     },

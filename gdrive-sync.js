@@ -1311,6 +1311,23 @@
     return false;
   }
 
+  function getStateMutationFingerprint(state) {
+    if (!state) return '';
+    return COLLECTIONS.map((col) => {
+      const list = state[col] || [];
+      let maxTs = 0;
+      for (let i = 0; i < list.length; i += 1) {
+        const ts = Number(list[i].updatedAt) || 0;
+        if (ts > maxTs) maxTs = ts;
+      }
+      return `${col}:${list.length}:${maxTs}`;
+    }).join('|');
+  }
+
+  function isGraphInteracting() {
+    return Boolean(PCW.graph && PCW.graph.isInteracting && PCW.graph.isInteracting());
+  }
+
   async function runSyncCycle(options) {
     if (!isLinked()) return false;
     if (!global.navigator.onLine) {
@@ -1319,12 +1336,16 @@
     }
     if (syncPromise) return syncPromise;
 
+    const interactive = Boolean(options && options.interactive);
+    if (!interactive && isGraphInteracting()) {
+      scheduleSync(1500);
+      return false;
+    }
+
     if (syncTimer) {
       clearTimeout(syncTimer);
       syncTimer = null;
     }
-
-    const interactive = Boolean(options && options.interactive);
 
     syncPromise = (async () => {
       try {
@@ -1353,6 +1374,7 @@
           await PCW.storage.createBackupSnapshot('跨裝置同步合併前自動備份');
         }
 
+        const localFingerprintBeforeSync = getStateMutationFingerprint(PCW.state);
         const { mergedState, conflictCopies, remoteFilesToDelete, hasAnyConflictOrRemoteDiff } = reconcileThreeWay(
           meta.baseSnapshot,
           meta.tombstones,
@@ -1364,9 +1386,20 @@
         await pushDirtyShardsToDrive(meta, mergedState, remoteState, remoteRefs, remoteFilesToDelete);
 
         meta.baseSnapshot = buildBaseSnapshotFromState(mergedState);
-        meta.tombstones = PCW.storage.createDefaultSyncMeta().tombstones;
         meta.lastSyncAt = Date.now();
 
+        const localChangedDuringSync =
+          getStateMutationFingerprint(PCW.state) !== localFingerprintBeforeSync || isGraphInteracting();
+
+        if (localChangedDuringSync) {
+          // 同步傳輸期間使用者又拖曳節點或編輯了內容：不以舊快照覆蓋 PCW.state，保留本機最新狀態並排程下一輪補傳
+          await PCW.storage.saveSyncMeta(meta);
+          retryCount = 0;
+          scheduleSync(DEBOUNCE_UPLOAD_MS);
+          return true;
+        }
+
+        meta.tombstones = PCW.storage.createDefaultSyncMeta().tombstones;
         PCW.state = mergedState;
         await PCW.writeFullWorkspaceToDb(PCW.state, { syncMeta: meta });
 

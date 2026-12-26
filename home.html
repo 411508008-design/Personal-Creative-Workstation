@@ -3,276 +3,1186 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>個人創作工作站（PCW）</title>
-  <meta name="description" content="個人創作工作站（PCW）是一款結合 Markdown 寫作、關聯圖視覺化、本地 IndexedDB 離線儲存與選用 Google Drive 同步的創作工具。">
-  <link rel="manifest" href="./manifest.json">
-  <meta name="theme-color" content="#000000">
+  <title>個人創作工作站（PCW）— Personal Creative Workstation</title>
+  <meta name="description" content="讓創作、文件與想法彼此連結的個人工作站。適合小說創作、世界觀設定、專案筆記與脈絡整理，支援離線使用與選用 Google Drive 同步。">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png">
+  <meta name="theme-color" content="#12151b">
   <style>
     :root {
       color-scheme: light;
       --bg: #f6f7f9;
       --surface: #ffffff;
-      --ink: #22262e;
-      --muted: #6c7380;
-      --line: #e2e5ea;
+      --surface-muted: #f1f3f6;
+      --hover: #edf0f5;
+      --ink: #1e232b;
+      --muted: #616977;
+      --line: #dfe3ea;
       --blue: #3867d6;
       --blue-hover: #2c55b6;
       --blue-soft: #e8effd;
+      --purple: #7c5cbf;
+      --green: #20966a;
+      --amber: #d97706;
+      --shadow-sm: 0 2px 10px rgba(22, 32, 50, 0.05);
+      --shadow-md: 0 14px 38px rgba(22, 32, 50, 0.09);
+      --header-bg: rgba(255, 255, 255, 0.88);
     }
 
     body.theme-dark {
       color-scheme: dark;
       --bg: #12151b;
       --surface: #1b2029;
-      --ink: #e5e9f0;
-      --muted: #98a2b3;
-      --line: #2e3645;
+      --surface-muted: #232935;
+      --hover: #2a3140;
+      --ink: #e7ebf2;
+      --muted: #9aa4b5;
+      --line: #2e3646;
       --blue: #5c8df6;
       --blue-hover: #4778e3;
       --blue-soft: #1f2f52;
+      --purple: #a387e8;
+      --green: #38b887;
+      --amber: #f0a43a;
+      --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.24);
+      --shadow-md: 0 18px 44px rgba(0, 0, 0, 0.42);
+      --header-bg: rgba(27, 32, 41, 0.88);
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
 
     body {
       margin: 0;
       min-height: 100vh;
       background: var(--bg);
       color: var(--ink);
-      font: 15px/1.7 system-ui, -apple-system, "Microsoft JhengHei", "PingFang TC", sans-serif;
+      font: 15px/1.7 system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
       display: flex;
       flex-direction: column;
     }
 
-    header {
-      background: var(--surface);
+    /* Language visibility toggle */
+    body:not(.lang-en) [data-lang="en"] {
+      display: none !important;
+    }
+
+    body.lang-en [data-lang="zh"] {
+      display: none !important;
+    }
+
+    a {
+      color: var(--blue);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface-muted);
+      border: 1px solid var(--line);
+      word-break: break-all;
+    }
+
+    .container {
+      width: min(1100px, 100%);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Sticky Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--header-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--line);
-      padding: 14px 24px;
+    }
+
+    .header-inner {
+      height: 64px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 16px;
     }
 
     .brand {
-      font-size: 16px;
-      font-weight: 700;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 10px;
       color: var(--ink);
+      font-weight: 700;
+      font-size: 16px;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .brand:hover {
       text-decoration: none;
     }
 
-    .brand img {
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
+    .brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      flex-shrink: 0;
+      background: var(--blue-soft);
+      object-fit: cover;
     }
 
-    nav {
+    .nav-group {
       display: flex;
       align-items: center;
-      gap: 14px;
-      font-size: 14px;
+      gap: 20px;
     }
 
-    nav a {
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .nav-links a {
       color: var(--muted);
       text-decoration: none;
+      transition: color 0.14s ease;
     }
 
-    nav a:hover {
+    .nav-links a:hover {
       color: var(--ink);
     }
 
-    main {
-      width: min(860px, 100%);
-      margin: 0 auto;
-      padding: 48px 24px 56px;
-      flex: 1 0 auto;
-    }
-
-    .hero {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 40px 32px;
-      margin-bottom: 24px;
-    }
-
-    .badge {
-      display: inline-block;
-      font-size: 12px;
-      font-weight: 600;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--blue-soft);
-      color: var(--blue);
-      margin-bottom: 14px;
-    }
-
-    h1 {
-      margin: 0 0 12px;
-      font-size: 28px;
-      line-height: 1.3;
-    }
-
-    .hero p {
-      margin: 0 0 24px;
-      color: var(--muted);
-      font-size: 16px;
-    }
-
-    .cta-row {
+    .header-controls {
       display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
+      align-items: center;
+      gap: 8px;
     }
 
+    .ctrl-btn {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .ctrl-btn:hover {
+      background: var(--hover);
+    }
+
+    .theme-toggle-btn {
+      width: 34px;
+      padding: 0;
+      background: #ffffff;
+      color: #1f242d;
+      border-color: #c9d1dc;
+    }
+
+    .theme-toggle-btn:hover {
+      background: #f1f4f9;
+      border-color: #aeb8c7;
+    }
+
+    body.theme-dark .theme-toggle-btn {
+      background: #0d1015;
+      color: #f4f7fc;
+      border-color: #3d4759;
+    }
+
+    body.theme-dark .theme-toggle-btn:hover {
+      background: #1b2230;
+      border-color: #546178;
+    }
+
+    /* Buttons */
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 8px;
       padding: 10px 20px;
       border-radius: 8px;
+      font-size: 15px;
       font-weight: 600;
-      text-decoration: none;
       border: 1px solid var(--line);
-      color: var(--ink);
       background: var(--surface);
-    }
-
-    .btn.primary {
-      background: var(--blue);
-      border-color: var(--blue);
-      color: #fff;
-    }
-
-    .btn.primary:hover {
-      background: var(--blue-hover);
+      color: var(--ink);
+      text-decoration: none;
+      transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+      white-space: nowrap;
     }
 
     .btn:hover {
-      filter: brightness(0.97);
+      background: var(--hover);
+      text-decoration: none;
     }
 
-    .features {
+    .btn-sm {
+      height: 34px;
+      padding: 0 14px;
+      font-size: 13px;
+      border-radius: 7px;
+    }
+
+    .btn-primary {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--blue-hover);
+      border-color: var(--blue-hover);
+      color: #ffffff;
+    }
+
+    /* Hero Section */
+    .hero-section {
+      padding: 64px 0 56px;
+    }
+
+    .hero-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 16px;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+      gap: 44px;
+      align-items: center;
     }
 
-    .card {
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      margin-bottom: 16px;
+    }
+
+    .hero-title {
+      margin: 0 0 16px;
+      font-size: clamp(28px, 3.6vw, 40px);
+      line-height: 1.26;
+      letter-spacing: -0.01em;
+    }
+
+    .hero-subtitle {
+      margin: 0 0 28px;
+      font-size: 16px;
+      line-height: 1.75;
+      color: var(--muted);
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .hero-note {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Pure CSS UI Preview Mockup */
+    .preview-stage {
+      position: relative;
+      padding-bottom: 26px;
+    }
+
+    .mock-window {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+    }
+
+    .mock-topbar {
+      height: 38px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      background: var(--surface);
+    }
+
+    .mock-tabs {
+      display: flex;
+      gap: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .mock-tabs .is-active {
+      color: var(--blue);
+    }
+
+    .mock-status {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .mock-body {
+      display: grid;
+      grid-template-columns: 132px minmax(0, 1fr);
+      min-height: 230px;
+    }
+
+    .mock-sidebar {
+      border-right: 1px solid var(--line);
+      padding: 12px 10px;
+      font-size: 12px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .mock-tree-item {
+      padding: 4px 6px;
+      border-radius: 5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mock-tree-item.is-folder {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .mock-tree-item.is-selected {
+      background: var(--blue-soft);
+      color: var(--blue);
+      font-weight: 600;
+    }
+
+    .mock-tree-indent {
+      padding-left: 16px;
+    }
+
+    .mock-editor {
+      padding: 16px 18px;
+      background: var(--surface);
+    }
+
+    .mock-doc-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .mock-toolbar {
+      display: flex;
+      gap: 6px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .mock-pill {
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--surface-muted);
+    }
+
+    .mock-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .mock-graph-card {
+      position: absolute;
+      right: -8px;
+      bottom: 0;
+      width: min(248px, 78%);
       background: var(--surface);
       border: 1px solid var(--line);
       border-radius: 12px;
-      padding: 20px;
+      box-shadow: var(--shadow-md);
+      padding: 10px 12px;
     }
 
-    .card h2 {
+    .mock-graph-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .mock-graph-svg {
+      width: 100%;
+      height: 86px;
+      display: block;
+    }
+
+    /* Section Commons */
+    .section {
+      padding: 56px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .section-alt {
+      background: var(--surface);
+    }
+
+    .section-head {
+      max-width: 680px;
+      margin-bottom: 32px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 10px;
+      font-size: 24px;
+      line-height: 1.3;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    /* Features Grid */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .section-alt .feature-card {
+      background: var(--bg);
+    }
+
+    .feature-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+
+    .feature-card h3 {
+      margin: 0 0 8px;
+      font-size: 17px;
+    }
+
+    .feature-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    /* Workflow 3 Steps */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .step-card {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 22px;
+    }
+
+    .step-num {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--blue);
+      background: var(--blue-soft);
+      padding: 2px 9px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    .step-card h3 {
       margin: 0 0 8px;
       font-size: 16px;
     }
 
-    .card p {
+    .step-card p {
       margin: 0;
       color: var(--muted);
       font-size: 14px;
     }
 
-    .en-note {
-      margin-top: 24px;
-      padding: 18px 22px;
+    /* Data & Google Drive Transparency */
+    .trust-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .trust-card {
       background: var(--surface);
       border: 1px solid var(--line);
       border-radius: 12px;
+      padding: 20px 22px;
+    }
+
+    .trust-card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+    }
+
+    .trust-card p {
+      margin: 0;
+      font-size: 14px;
       color: var(--muted);
+    }
+
+    .policy-callout {
+      margin-top: 18px;
+      padding: 16px 20px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
       font-size: 14px;
     }
 
-    footer {
-      border-top: 1px solid var(--line);
-      background: var(--surface);
-      padding: 16px 24px;
-      text-align: center;
+    .compliance-note {
+      margin: 14px 4px 0;
       font-size: 13px;
+      line-height: 1.65;
       color: var(--muted);
     }
 
-    footer a {
-      color: var(--blue);
-      text-decoration: none;
+    /* FAQ Accordion */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 820px;
     }
 
-    footer a:hover {
-      text-decoration: underline;
+    .faq-item {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+
+    .faq-item summary {
+      padding: 15px 18px;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      user-select: none;
+    }
+
+    .faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .faq-item summary::after {
+      content: "+";
+      font-size: 18px;
+      font-weight: 400;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .faq-item[open] summary::after {
+      content: "−";
+    }
+
+    .faq-body {
+      padding: 0 18px 16px;
+      font-size: 14px;
+      color: var(--muted);
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+    }
+
+    /* Footer */
+    .site-footer {
+      margin-top: auto;
+      border-top: 1px solid var(--line);
+      background: var(--surface);
+      padding: 28px 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    @media (max-width: 860px) {
+      .hero-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 32px;
+      }
+
+      .mock-graph-card {
+        right: 8px;
+      }
+
+      .features-grid,
+      .steps-grid,
+      .trust-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .nav-links {
+        display: none;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .container {
+        padding: 0 16px;
+      }
+
+      .hero-section {
+        padding: 40px 0 36px;
+      }
+
+      .brand-text-full {
+        display: none;
+      }
+
+      .brand-text-short {
+        display: inline;
+      }
+
+      .mock-body {
+        grid-template-columns: 108px minmax(0, 1fr);
+      }
+    }
+
+    @media (min-width: 521px) {
+      .brand-text-short {
+        display: none;
+      }
     }
   </style>
 </head>
 <body>
-  <header>
-    <a class="brand" href="./home.html">
-      <img src="./icons/icon-192.png" alt="PCW">
-      <span>個人創作工作站（PCW）</span>
-    </a>
-    <nav>
-      <a href="./index.html">開啟工作站</a>
-      <a href="./privacy.html">隱私權政策</a>
-    </nav>
+  <!-- 1. 頂部導覽列 -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./home.html">
+        <img class="brand-icon" src="./icons/icon-192.png" alt="PCW" onerror="this.style.display='none'">
+        <span class="brand-text-full" data-lang="zh">個人創作工作站（PCW）</span>
+        <span class="brand-text-full" data-lang="en">Personal Creative Workstation</span>
+        <span class="brand-text-short">PCW</span>
+      </a>
+
+      <div class="nav-group">
+        <nav class="nav-links" aria-label="頁內導覽">
+          <a href="#features" data-lang="zh">功能特色</a>
+          <a href="#features" data-lang="en">Features</a>
+          <a href="#data-privacy" data-lang="zh">資料與授權</a>
+          <a href="#data-privacy" data-lang="en">Data &amp; Permissions</a>
+          <a href="#faq" data-lang="zh">常見問題</a>
+          <a href="#faq" data-lang="en">FAQ</a>
+          <a href="./privacy.html" data-lang="zh">隱私權政策</a>
+          <a href="./privacy.html" data-lang="en">Privacy Policy</a>
+        </nav>
+
+        <div class="header-controls">
+          <button type="button" id="btnLangToggle" class="ctrl-btn" title="Switch Language / 切換語言">EN</button>
+          <button type="button" id="btnHomeTheme" class="ctrl-btn theme-toggle-btn" title="切換亮色／黑色模式" aria-label="切換主題"></button>
+          <a class="btn btn-sm btn-primary" href="./index.html" data-lang="zh">開啟工作站</a>
+          <a class="btn btn-sm btn-primary" href="./index.html" data-lang="en">Open App</a>
+        </div>
+      </div>
+    </div>
   </header>
 
   <main>
-    <section class="hero">
-      <span class="badge">Personal Creative Workstation</span>
-      <h1>為長篇寫作與設定整理打造的離線優先創作空間</h1>
-      <p>
-        個人創作工作站（PCW）結合 Markdown 寫作編輯器與視覺化關聯圖（Graph），
-        預設以瀏覽器本地 <strong>IndexedDB</strong> 儲存創作內容，離線也能完整使用；
-        你也可以依需求連結自己的 <strong>Google Drive</strong>，進行跨裝置同步與歷史版本回檔。
-      </p>
-      <div class="cta-row">
-        <a class="btn primary" href="./index.html">開始使用 PCW</a>
-        <a class="btn" href="./privacy.html">閱讀隱私權政策</a>
+    <!-- 2. 主視覺區 Hero -->
+    <section class="hero-section">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span data-lang="zh">Personal Creative Workstation · PCW</span>
+            <span data-lang="en">Personal Creative Workstation · PCW</span>
+          </div>
+
+          <h1 class="hero-title" data-lang="zh">讓創作、文件與想法彼此連結的個人工作站。</h1>
+          <h1 class="hero-title" data-lang="en">A personal workstation that connects your writing, documents, and ideas.</h1>
+
+          <p class="hero-subtitle" data-lang="zh">
+            適合小說創作、世界觀設定、研究筆記與專案脈絡整理。在同一個簡潔專注的空間裡管理多層資料夾文件、繪製視覺化關聯圖；離線也能隨時動筆，並可依需求連結自己的 Google Drive 跨裝置同步。
+          </p>
+          <p class="hero-subtitle" data-lang="en">
+            Built for fiction writing, worldbuilding, research notes, and structured idea mapping. Manage multi-folder documents and visual relationship graphs in one focused workspace—ready offline anytime, with optional Google Drive sync under your own account.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="./index.html" data-lang="zh">開始使用 PCW</a>
+            <a class="btn btn-primary" href="./index.html" data-lang="en">Launch Workstation</a>
+            <a class="btn" href="./privacy.html" data-lang="zh">閱讀隱私權政策</a>
+            <a class="btn" href="./privacy.html" data-lang="en">Privacy Policy</a>
+          </div>
+
+          <div class="hero-note" data-lang="zh">免註冊即可直接在瀏覽器使用 · 支援電腦與行動裝置</div>
+          <div class="hero-note" data-lang="en">No account required to start · Works on desktop and mobile browsers</div>
+        </div>
+
+        <!-- 純 HTML/CSS 產品介面示意卡片 -->
+        <div class="preview-stage" aria-hidden="true">
+          <div class="mock-window">
+            <div class="mock-topbar">
+              <div class="mock-tabs">
+                <span class="is-active">Writing</span>
+                <span>Graph</span>
+              </div>
+              <span class="mock-status" data-lang="zh">已儲存</span>
+              <span class="mock-status" data-lang="en">Saved</span>
+            </div>
+            <div class="mock-body">
+              <div class="mock-sidebar">
+                <div class="mock-tree-item is-folder" data-lang="zh">▾ 📁 專案設定集</div>
+                <div class="mock-tree-item is-folder" data-lang="en">▾ 📁 Project Notes</div>
+                <div class="mock-tree-item mock-tree-indent is-selected" data-lang="zh">▤ 核心大綱</div>
+                <div class="mock-tree-item mock-tree-indent is-selected" data-lang="en">▤ Core Outline</div>
+                <div class="mock-tree-item mock-tree-indent" data-lang="zh">▤ 角色與背景</div>
+                <div class="mock-tree-item mock-tree-indent" data-lang="en">▤ Characters</div>
+                <div class="mock-tree-item is-folder" data-lang="zh">▸ 📁 章節草稿</div>
+                <div class="mock-tree-item is-folder" data-lang="en">▸ 📁 Drafts</div>
+              </div>
+              <div class="mock-editor">
+                <div class="mock-doc-title" data-lang="zh">核心大綱與脈絡</div>
+                <div class="mock-doc-title" data-lang="en">Core Outline &amp; Structure</div>
+                <div class="mock-toolbar">
+                  <span class="mock-pill">↶</span>
+                  <span class="mock-pill">↷</span>
+                  <span class="mock-pill"><b>B</b></span>
+                  <span class="mock-pill"><i>I</i></span>
+                  <span class="mock-pill">H1</span>
+                </div>
+                <div class="mock-lines" data-lang="zh">
+                  <div># 第一部：起點</div>
+                  <div>將分散的靈感、人物背景與章節草稿整理在同一個工作區，隨時切換關聯圖檢視整體結構。</div>
+                </div>
+                <div class="mock-lines" data-lang="en">
+                  <div># Part I: Beginning</div>
+                  <div>Keep scattered ideas, references, and chapter drafts organized in one place while mapping how everything connects.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mock-graph-card">
+            <div class="mock-graph-label">
+              <span>Graph</span>
+              <span data-lang="zh">關聯圖視角</span>
+              <span data-lang="en">Node Map</span>
+            </div>
+            <svg class="mock-graph-svg" viewBox="0 0 220 82" fill="none">
+              <path d="M68 24 Q 110 24, 142 38" stroke="#5c8df6" stroke-width="2" />
+              <path d="M68 58 Q 110 58, 142 44" stroke="#98a2b3" stroke-width="1.8" stroke-dasharray="4 3" />
+              <rect x="8" y="10" width="62" height="26" rx="6" fill="var(--surface-muted)" stroke="#3867d6" stroke-width="1.8" />
+              <text data-lang="zh" x="39" y="27" text-anchor="middle" fill="var(--ink)" font-size="10" font-weight="700">▤ 核心大綱</text>
+              <text data-lang="en" x="39" y="27" text-anchor="middle" fill="var(--ink)" font-size="9.5" font-weight="700">▤ Outline</text>
+              <rect x="8" y="46" width="62" height="26" rx="6" fill="var(--surface-muted)" stroke="#7c5cbf" stroke-width="1.8" />
+              <text data-lang="zh" x="39" y="63" text-anchor="middle" fill="var(--ink)" font-size="10" font-weight="700">◇ 關鍵線索</text>
+              <text data-lang="en" x="39" y="63" text-anchor="middle" fill="var(--ink)" font-size="9.5" font-weight="700">◇ Key Idea</text>
+              <rect x="142" y="28" width="70" height="28" rx="6" fill="var(--surface-muted)" stroke="#20966a" stroke-width="1.8" />
+              <text data-lang="zh" x="177" y="46" text-anchor="middle" fill="var(--ink)" font-size="10" font-weight="700">▤ 第一章</text>
+              <text data-lang="en" x="177" y="46" text-anchor="middle" fill="var(--ink)" font-size="9.5" font-weight="700">▤ Chapter 1</text>
+            </svg>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="features">
-      <div class="card">
-        <h2>Writing 寫作工作區</h2>
-        <p>支援多層資料夾管理、即時搜尋、Markdown 語法高亮，以及依文件獨立管理的復原／重作紀錄。</p>
-      </div>
-      <div class="card">
-        <h2>Graph 關聯圖工作區</h2>
-        <p>自由建立獨立節點與文件節點、跨圖共用角色與概念，透過連線與樣式視覺化整理故事脈絡。</p>
-      </div>
-      <div class="card">
-        <h2>離線儲存與選用雲端同步</h2>
-        <p>免登入即可在本地完整創作；選用連結 Google Drive 後，可進行增量同步、離線佇列續傳與衝突副本保護。</p>
+    <!-- 3. 核心功能特色 -->
+    <section id="features" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-lang="zh">專注於整理想法與持續產出的核心工具</h2>
+          <h2 data-lang="en">Focused Tools for Organizing Ideas and Writing</h2>
+          <p data-lang="zh">省去繁瑣的排版與帳號門檻，把畫面留給你的文字與結構脈絡。</p>
+          <p data-lang="en">No clutter or mandatory sign-ups—just clean spaces for your documents and relationship maps.</p>
+        </div>
+
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feature-icon">▤</div>
+            <h3 data-lang="zh">寫作與多層文件整理</h3>
+            <h3 data-lang="en">Structured Writing &amp; Folders</h3>
+            <p data-lang="zh">以多層資料夾自由分類章節、設定集或研究筆記，支援標題與內文快速搜尋、直覺的文字格式工具列、專注模式，以及獨立的復原與重作操作。</p>
+            <p data-lang="en">Organize chapters, notes, and references in nested folders with instant search, clean formatting controls, distraction-free focus mode, and per-document undo/redo.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">◇</div>
+            <h3 data-lang="zh">視覺化關聯圖</h3>
+            <h3 data-lang="en">Visual Relationship Graphs</h3>
+            <p data-lang="zh">在自由縮放的畫布上建立概念節點或連結既有文件，自訂連線方向、色彩與關係說明。同一個角色或主題節點還能跨多張關聯圖共用，方便從不同視角梳理脈絡。</p>
+            <p data-lang="en">Place independent concept nodes or linked document nodes on an interactive canvas. Customize directional edges and reuse shared nodes across multiple graphs.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">⚡</div>
+            <h3 data-lang="zh">離線可用，開啟即寫</h3>
+            <h3 data-lang="en">Works Offline, Ready Immediately</h3>
+            <p data-lang="zh">無須註冊或登入帳號即可使用完整功能。你的創作內容會即時儲存在目前裝置中，即使在沒有網路連線的環境下，也能照常開啟、新增與編輯所有文件與圖表。</p>
+            <p data-lang="en">Start creating immediately without registering an account. Your work is saved directly on your device so you can read, write, and map ideas even without an internet connection.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">☁</div>
+            <h3 data-lang="zh">自主掌控的雲端同步與備份</h3>
+            <h3 data-lang="en">User-Controlled Cloud Sync &amp; Backup</h3>
+            <p data-lang="zh">需要跨電腦與手機接續使用時，可選擇連結自己的 Google Drive 進行自動同步、多裝置離線衝突副本保留與歷史版本回檔；亦可隨時將完整資料匯出為備份檔自行保存。</p>
+            <p data-lang="en">Optionally connect your own Google Drive to sync across desktop and mobile, preserve conflict copies safely, and roll back to earlier file revisions—or export local backup files anytime.</p>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="en-note">
-      <strong>About Personal Creative Workstation (PCW):</strong>
-      PCW is a web-based creative writing and knowledge-graph tool with local-first IndexedDB storage for offline use,
-      plus optional Google Drive synchronization (using the minimal <code>drive.file</code> scope) for cross-device backup and version history.
-      Please review our <a href="./privacy.html">Privacy Policy</a> for details on data handling and permissions.
+    <!-- 4. 運作流程 -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-lang="zh">簡單直覺的使用流程</h2>
+          <h2 data-lang="en">How PCW Fits Your Workflow</h2>
+          <p data-lang="zh">從單機隨手記錄到跨裝置長篇專案，皆可依你的習慣彈性調整。</p>
+          <p data-lang="en">Start locally in seconds and connect cloud sync only if and when you want it.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">Step 1</span>
+            <h3 data-lang="zh">開啟即用，本地保存</h3>
+            <h3 data-lang="en">Open &amp; Write Locally</h3>
+            <p data-lang="zh">直接進入工作站建立資料夾與文件，所有修改皆自動儲存在你的瀏覽器裝置中，亦可安裝為桌面或手機主畫面應用程式。</p>
+            <p data-lang="en">Open the workstation in your browser or install it to your home screen. Create folders and documents right away with automatic local saving.</p>
+          </div>
+
+          <div class="step-card">
+            <span class="step-num">Step 2</span>
+            <h3 data-lang="zh">串連文件與想法脈絡</h3>
+            <h3 data-lang="en">Connect Documents &amp; Concepts</h3>
+            <p data-lang="zh">切換至 Graph 工作區，將寫好的文件與關鍵概念放上畫布拉出關係線，並可隨時從節點一鍵跳回對應文件查閱與編修。</p>
+            <p data-lang="en">Switch to the Graph workspace to map relationships between your documents, characters, timelines, or research topics.</p>
+          </div>
+
+          <div class="step-card">
+            <span class="step-num">Step 3</span>
+            <h3 data-lang="zh">依需求備份或跨裝置同步</h3>
+            <h3 data-lang="en">Back Up or Sync Across Devices</h3>
+            <p data-lang="zh">平時可隨時匯出備份檔留存；若想在電腦與手機間無縫切換，連結個人的 Google Drive 後即可自動同步最新內容。</p>
+            <p data-lang="en">Export full backup files whenever you like, or link your Google Drive account to keep your desktop and mobile devices in sync.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 資料使用與 Google Drive 授權透明說明 -->
+    <section id="data-privacy" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-lang="zh">資料自主權與 Google Drive 授權說明</h2>
+          <h2 data-lang="en">Data Ownership &amp; Google Drive Permissions</h2>
+          <p data-lang="zh">PCW 尊重創作者對自身稿件與資料的控制權，雲端同步為完全選用功能，且僅申請運作所需的最小權限。</p>
+          <p data-lang="en">You stay in control of your creative work. Cloud sync is optional and requests only the minimum scope required to function.</p>
+        </div>
+
+        <div class="trust-grid">
+          <div class="trust-card">
+            <h3 data-lang="zh">1. 使用哪些 Google API</h3>
+            <h3 data-lang="en">1. Google API &amp; Scope Used</h3>
+            <p data-lang="zh">僅在使用者主動點擊「連結雲端硬碟」並同意授權時，使用 <strong>Google Drive API</strong>，且僅請求 <code>https://www.googleapis.com/auth/drive.file</code> 權限範圍。</p>
+            <p data-lang="en">When you choose to connect cloud sync, PCW uses the <strong>Google Drive API</strong> with only the <code>https://www.googleapis.com/auth/drive.file</code> scope.</p>
+          </div>
+
+          <div class="trust-card">
+            <h3 data-lang="zh">2. 存取哪些資料</h3>
+            <h3 data-lang="en">2. What Data Is Accessed</h3>
+            <p data-lang="zh">僅存取由 PCW 建立、開啟，或經由您明確選取並授權給本應用程式的同步檔案（及其歷史修訂版本），不會讀取您雲端硬碟中的其他私人檔案；帳號基本顯示名稱、信箱與頭像僅用於在介面顯示連結狀態。</p>
+            <p data-lang="en">PCW accesses only the files created by, opened by, or explicitly selected and authorized by you through the app (and their revision history), plus basic profile info (name, email, avatar) solely to display your connected status.</p>
+          </div>
+
+          <div class="trust-card">
+            <h3 data-lang="zh">3. 資料如何使用</h3>
+            <h3 data-lang="en">3. How Your Data Is Used</h3>
+            <p data-lang="zh">您的文件、資料夾與關聯圖資料僅用於在您的裝置與個人 Google Drive 間進行同步、備份與版本回檔。PCW 不會將您的創作內容或 Google 使用者資料出售、用於廣告投放或分享予無關第三方。</p>
+            <p data-lang="en">Your folders, documents, and graphs are used strictly to store, sync, back up, and restore your workspace across your devices. PCW never sells your data or uses it for advertising.</p>
+          </div>
+
+          <div class="trust-card">
+            <h3 data-lang="zh">4. 如何解除連結與管理資料</h3>
+            <h3 data-lang="en">4. How to Disconnect &amp; Manage Data</h3>
+            <p data-lang="zh">您隨時可在 PCW 右上角「同步 ▾ → 中斷 Google Drive 連結」停止雲端同步（本地資料仍會完整保留），亦可至 <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google 帳戶權限頁面</a> 撤銷存取權，或直接在 Google Drive 管理與刪除同步檔案。</p>
+            <p data-lang="en">You can disconnect sync anytime inside PCW while keeping all local data, revoke access via <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Permissions</a>, or manage and delete the sync files directly in your Google Drive.</p>
+          </div>
+        </div>
+
+        <div class="policy-callout">
+          <span data-lang="zh">關於本地儲存、舊版 Firebase 資料遷移過渡機制與 Google API Limited Use 合規聲明，請參閱完整隱私權政策。</span>
+          <span data-lang="en">For full details on local storage, legacy Firebase migration handling, and our Google API Limited Use disclosure, please read our Privacy Policy.</span>
+          <a class="btn btn-sm" href="./privacy.html" data-lang="zh">查看完整隱私權政策 →</a>
+          <a class="btn btn-sm" href="./privacy.html" data-lang="en">Read Full Privacy Policy →</a>
+        </div>
+
+        <p class="compliance-note" data-lang="zh">
+          合規補充說明：PCW 是一款用於文字創作、文件管理與視覺化關聯圖整理的工具，不提供 AI 影像生成功能，也不會使用 Google API 生成 AI 影像或未經當事人同意的私密影像。
+        </p>
+        <p class="compliance-note" data-lang="en">
+          Compliance note: PCW is a tool for text writing, document management, and visual relationship graph organization; it does not provide AI image generation features and does not use Google APIs to generate AI imagery or non-consensual intimate imagery (AI NCII).
+        </p>
+      </div>
+    </section>
+
+    <!-- 6. 常見問題 FAQ -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-lang="zh">常見問題</h2>
+          <h2 data-lang="en">Frequently Asked Questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>
+              <span data-lang="zh">不連結 Google 帳號也能使用完整功能嗎？</span>
+              <span data-lang="en">Can I use all features without connecting a Google account?</span>
+            </summary>
+            <div class="faq-body">
+              <div data-lang="zh">可以。Writing 寫作編輯、多層資料夾、Graph 關聯圖與手動 JSON 備份匯出／匯入皆可在未登入狀態下完整使用；只有在你需要跨裝置雲端自動同步與雲端歷史版本回檔時，才需要連結 Google Drive。</div>
+              <div data-lang="en">Yes. Writing, nested folders, Graph mapping, and manual JSON backup export/import all work without signing in. Connecting Google Drive is only needed if you want automatic cross-device cloud sync and cloud revision rollback.</div>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-lang="zh">離線使用或關閉瀏覽器時，資料儲存在哪裡？</span>
+              <span data-lang="en">Where is my data stored when working offline or closing the browser?</span>
+            </summary>
+            <div class="faq-body">
+              <div data-lang="zh">PCW 預設使用瀏覽器內建的本地資料庫（<code>IndexedDB</code>）即時保存你的工作區資料，關閉分頁或離線重開仍會保留。不過若手動清除瀏覽器的「網站資料」，本地資料庫也會一併被清除，因此重要創作建議定期透過頂部「備份」按鈕匯出 <code>.json</code> 備份檔，或連結 Google Drive 同步備份。</div>
+              <div data-lang="en">PCW stores your workspace in your browser's local database (<code>IndexedDB</code>), which persists across reloads and offline sessions. Because clearing browser site data can remove local storage, we recommend periodically exporting a <code>.json</code> backup file or enabling Google Drive sync.</div>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-lang="zh">連結 Google Drive 後，PCW 會不會看到我雲端硬碟裡的其他私人檔案？</span>
+              <span data-lang="en">Can PCW see my other personal files in Google Drive?</span>
+            </summary>
+            <div class="faq-body">
+              <div data-lang="zh">不會。PCW 僅申請 <code>drive.file</code> 範圍權限，依 Google 安全機制限制，應用程式只能存取由 PCW 自行建立或由你明確選取授權的檔案（例如 PCW 建立的 <code>PCW_個人創作工作站</code> 同步資料夾與結構化 JSON 檔案），無法列出或讀取你雲端硬碟裡的其他文件與照片。</div>
+              <div data-lang="en">No. PCW only requests the <code>drive.file</code> scope, which restricts access strictly to files created by PCW or explicitly selected by you for the app. It cannot list or read unrelated personal files or photos in your Google Drive.</div>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-lang="zh">如果兩台裝置在離線時修改了同一篇文件，會互相覆蓋嗎？</span>
+              <span data-lang="en">What happens if two devices edit the same document while offline?</span>
+            </summary>
+            <div class="faq-body">
+              <div data-lang="zh">不會靜默覆蓋。恢復連線進行同步時，若系統偵測到兩台裝置在離線期間各自修改了同一篇文件的內文，除了保留主文件外，會自動將另一方版本另存為同資料夾下的「離線衝突副本」文件並跳出提醒，讓你安心比對與整合內容；此外也能透過本機自動快照或 Google Drive 歷史版本（Revisions）找回先前的修訂紀錄。</div>
+              <div data-lang="en">Your writing won't be silently overwritten. When reconnecting, if two devices edited the same document body differently offline, PCW automatically saves the alternate version as a separate conflict-copy document in the same folder and notifies you, alongside local rolling snapshots and Google Drive revision history.</div>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span data-lang="zh">先前在舊版 Firebase 儲存的雲端資料如何轉移？</span>
+              <span data-lang="en">How do I migrate data previously saved with the legacy Firebase version?</span>
+            </summary>
+            <div class="faq-body">
+              <div data-lang="zh">開啟工作站後，可點擊右上角「備份 → 從舊版 Firebase 一次性備份並遷移…」，登入舊版帳號即可自動下載一份完整 <code>.json</code> 備份檔並將歷史資料合併匯入目前的本地資料庫中。</div>
+              <div data-lang="en">Inside the app, open the "Backup" menu in the top bar and choose the one-time legacy Firebase backup &amp; migration option to download a full <code>.json</code> backup and import your previous cloud data into your local workspace.</div>
+            </div>
+          </details>
+        </div>
+      </div>
     </section>
   </main>
 
-  <footer>
-    <span>個人創作工作站（PCW） · </span>
-    <a href="./index.html">開啟應用程式</a>
-    <span> · </span>
-    <a href="./privacy.html">隱私權政策 / Privacy Policy</a>
+  <!-- 7. 頁尾 Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong data-lang="zh">個人創作工作站（PCW）</strong>
+        <strong data-lang="en">Personal Creative Workstation (PCW)</strong>
+        <span> · </span>
+        <span data-lang="zh">開發者聯絡信箱：</span>
+        <span data-lang="en">Contact: </span>
+        <a href="mailto:deepseafish077@gmail.com">deepseafish077@gmail.com</a>
+      </div>
+
+      <div class="footer-links">
+        <a href="./index.html" data-lang="zh">開啟工作站</a>
+        <a href="./index.html" data-lang="en">Open Workstation</a>
+        <a href="./privacy.html" data-lang="zh">隱私權政策</a>
+        <a href="./privacy.html" data-lang="en">Privacy Policy</a>
+        <a href="#data-privacy" data-lang="zh">Google API 使用說明</a>
+        <a href="#data-privacy" data-lang="en">Google API Disclosure</a>
+      </div>
+    </div>
   </footer>
 
   <script>
-    try {
-      if (localStorage.getItem('pcw_theme') === 'dark') {
-        document.body.classList.add('theme-dark');
+    (function () {
+      'use strict';
+
+      var THEME_KEY = 'pcw_theme';
+      var LANG_KEY = 'pcw_home_lang';
+      var SUN_SVG =
+        '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<circle cx="12" cy="12" r="4.5"></circle>' +
+        '<path d="M12 2.2v2.4M12 19.4v2.4M4.93 4.93l1.7 1.7M17.37 17.37l1.7 1.7M2.2 12h2.4M19.4 12h2.4M4.93 19.07l1.7-1.7M17.37 6.63l1.7-1.7"></path>' +
+        '</svg>';
+      var MOON_SVG =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path>' +
+        '</svg>';
+
+      var btnTheme = document.getElementById('btnHomeTheme');
+      var btnLang = document.getElementById('btnLangToggle');
+
+      function applyHomeTheme(isDark, persist) {
+        document.body.classList.toggle('theme-dark', Boolean(isDark));
+        if (btnTheme) {
+          btnTheme.innerHTML = isDark ? MOON_SVG : SUN_SVG;
+          var label = isDark ? '黑色模式（點擊切換為亮色模式）' : '亮色模式（點擊切換為黑色模式）';
+          btnTheme.title = label;
+          btnTheme.setAttribute('aria-label', label);
+        }
+        if (persist) {
+          try {
+            localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+          } catch (_) {}
+        }
       }
-    } catch (_) {}
+
+      function applyHomeLang(isEn, persist) {
+        document.body.classList.toggle('lang-en', Boolean(isEn));
+        document.documentElement.lang = isEn ? 'en' : 'zh-Hant';
+        if (btnLang) {
+          btnLang.textContent = isEn ? '繁中' : 'EN';
+        }
+        if (persist) {
+          try {
+            localStorage.setItem(LANG_KEY, isEn ? 'en' : 'zh');
+          } catch (_) {}
+        }
+      }
+
+      // 預設為亮色主題；若瀏覽器曾儲存 pcw_theme 則選用套用，失敗亦不影響首頁顯示
+      var initialDark = false;
+      try {
+        initialDark = localStorage.getItem(THEME_KEY) === 'dark';
+      } catch (_) {
+        initialDark = false;
+      }
+      applyHomeTheme(initialDark, false);
+
+      // 支援 ?lang=en 網址參數或上次在首頁切換的語言偏好（預設為繁中）
+      var initialEn = false;
+      try {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('lang') === 'en') {
+          initialEn = true;
+        } else if (params.get('lang') === 'zh') {
+          initialEn = false;
+        } else {
+          initialEn = localStorage.getItem(LANG_KEY) === 'en';
+        }
+      } catch (_) {
+        initialEn = false;
+      }
+      applyHomeLang(initialEn, false);
+
+      if (btnTheme) {
+        btnTheme.addEventListener('click', function () {
+          applyHomeTheme(!document.body.classList.contains('theme-dark'), true);
+        });
+      }
+
+      if (btnLang) {
+        btnLang.addEventListener('click', function () {
+          applyHomeLang(!document.body.classList.contains('lang-en'), true);
+        });
+      }
+    })();
   </script>
 </body>
 </html>
