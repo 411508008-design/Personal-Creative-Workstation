@@ -24,7 +24,7 @@
             <path d="M12 2.2v2.4M12 19.4v2.4M4.93 4.93l1.7 1.7M17.37 17.37l1.7 1.7M2.2 12h2.4M19.4 12h2.4M4.93 19.07l1.7-1.7M17.37 6.63l1.7-1.7"></path>
           </svg>
         </button>
-        <button type="button" id="btnBackupMenu" class="header-sub-btn" title="本機資料備份、匯入與舊版遷移">備份</button>
+        <button type="button" id="btnBackupMenu" class="header-sub-btn" title="本機資料備份、匯入與快照還原">備份</button>
         <span id="saveStatus" class="save-status" aria-live="polite">已儲存（本機）</span>
         <div id="authArea" class="auth-area">
           <button type="button" id="btnCloudSync" class="auth-btn" title="選用：連結 Google Drive 自動同步與備份">連結雲端硬碟</button>
@@ -36,15 +36,6 @@
         </div>
       </div>
     </header>
-
-    <div id="upgradeNoticeBanner" class="upgrade-banner" hidden>
-      <span>新版已改為本地 IndexedDB 核心＋Google Drive 選用同步（舊版 Firebase 同步已停用）。建議先匯出備份，或執行一次性舊版雲端資料匯入。</span>
-      <div class="upgrade-banner-actions">
-        <button type="button" id="btnUpgradeExport">匯出備份</button>
-        <button type="button" id="btnUpgradeMigrate" class="primary">舊版 Firebase 匯入</button>
-        <button type="button" id="btnUpgradeDismiss">知道了</button>
-      </div>
-    </div>
 
     <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
 

@@ -21,11 +21,6 @@
     els.btnBackupMenu = document.getElementById('btnBackupMenu');
     els.backupFileInput = document.getElementById('backupFileInput');
 
-    els.upgradeNoticeBanner = document.getElementById('upgradeNoticeBanner');
-    els.btnUpgradeExport = document.getElementById('btnUpgradeExport');
-    els.btnUpgradeMigrate = document.getElementById('btnUpgradeMigrate');
-    els.btnUpgradeDismiss = document.getElementById('btnUpgradeDismiss');
-
     els.contextMenu = document.getElementById('contextMenu');
 
     els.appDialog = document.getElementById('appDialog');
@@ -268,24 +263,6 @@
       els.backupFileInput.addEventListener('change', handleBackupFileSelected);
     }
 
-    if (els.btnUpgradeExport) {
-      els.btnUpgradeExport.addEventListener('click', () => {
-        PCW.storage.exportJsonBackup('pcw-backup');
-      });
-    }
-
-    if (els.btnUpgradeMigrate) {
-      els.btnUpgradeMigrate.addEventListener('click', () => {
-        startLegacyFirebaseMigration();
-      });
-    }
-
-    if (els.btnUpgradeDismiss) {
-      els.btnUpgradeDismiss.addEventListener('click', () => {
-        hideUpgradeBanner(true);
-      });
-    }
-
     els.tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
         closeDrawer();
@@ -364,42 +341,6 @@
     global.addEventListener('beforeunload', () => {
       PCW.flushPendingLocalSave();
     });
-  }
-
-  const loadedScripts = new Map();
-
-  function loadScriptOnce(src) {
-    if (loadedScripts.has(src)) return loadedScripts.get(src);
-    const p = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = src;
-      s.async = true;
-      s.onload = () => resolve();
-      s.onerror = () => {
-        loadedScripts.delete(src);
-        reject(new Error(`無法載入腳本：${src}`));
-      };
-      document.head.appendChild(s);
-    });
-    loadedScripts.set(src, p);
-    return p;
-  }
-
-  async function startLegacyFirebaseMigration() {
-    try {
-      await loadScriptOnce('firebase-config.js').catch(() => {});
-      await loadScriptOnce('legacy-firebase-migrate.js');
-      if (typeof PCW.runOneTimeFirebaseMigration === 'function') {
-        await PCW.runOneTimeFirebaseMigration();
-      }
-    } catch (_) {
-      openDialog({
-        title: '舊版 Firebase 遷移模組已移除',
-        message: '目前專案已移除舊版 Firebase 遷移檔案。若您有先前匯出的 .json 備份檔，請使用「匯入 JSON 備份檔」還原資料。',
-        confirmText: '知道了',
-        hideCancel: true,
-      });
-    }
   }
 
   async function promptRestoreLocalSnapshot() {
@@ -513,17 +454,7 @@
       { label: '還原本機自動快照…', onClick: () => promptRestoreLocalSnapshot() },
       { divider: true },
       { label: '重新載入教學範例…', onClick: () => promptReloadWelcomeSample() },
-      { label: '從舊版 Firebase 一次性備份並遷移…', onClick: () => startLegacyFirebaseMigration() },
     ]);
-  }
-
-  function hideUpgradeBanner(persistDismiss) {
-    if (els.upgradeNoticeBanner) {
-      els.upgradeNoticeBanner.hidden = true;
-    }
-    if (persistDismiss && PCW.storage && PCW.storage.saveAppMeta) {
-      PCW.storage.saveAppMeta({ upgradeNoticeDismissed: true });
-    }
   }
 
   const THEME_KEY = 'pcw_theme';
@@ -572,11 +503,6 @@
     PCW.graph.init();
     switchView(PCW.state.ui.activeView || 'write');
 
-    const appMeta = PCW.storage.getAppMeta();
-    if (els.upgradeNoticeBanner && appMeta.hadLegacyData && !appMeta.upgradeNoticeDismissed) {
-      els.upgradeNoticeBanner.hidden = false;
-    }
-
     if (PCW.sync && PCW.sync.init) {
       await PCW.sync.init();
     } else {
@@ -589,7 +515,6 @@
   PCW.openContextMenu = openContextMenu;
   PCW.closeContextMenu = closeContextMenu;
   PCW.openDialog = openDialog;
-  PCW.hideUpgradeBanner = () => hideUpgradeBanner(true);
   PCW.openDocumentInWriting = function (docId) {
     switchView('write');
     PCW.writing.openDocument(docId);

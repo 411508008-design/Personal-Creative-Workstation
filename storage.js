@@ -37,9 +37,6 @@
   let syncMeta = createDefaultSyncMeta();
   let appMeta = {
     migratedFromLocalStorageAt: 0,
-    migratedFromFirebaseAt: 0,
-    hadLegacyData: false,
-    upgradeNoticeDismissed: false,
     welcomeSeededAt: 0,
     welcomeBaseline: null,
   };
@@ -1093,7 +1090,7 @@
       }
       for (let i = 0; i < ls.length; i += 1) {
         const key = ls.key(i);
-        if (key && (key.startsWith(LEGACY_USER_PREFIX) || key.startsWith('firebase:'))) {
+        if (key && key.startsWith(LEGACY_USER_PREFIX)) {
           return true;
         }
       }
@@ -1202,27 +1199,14 @@
               migratedState = mergeTwoStatesById(migratedState, remappedGuest);
             }
           }
-          appMeta.hadLegacyData = true;
         } else if (guestState) {
           migratedState = guestState;
           preserveExplicitGraphViewsFromRaw(guestState);
           await createBackupSnapshot('舊版訪客本機資料自動備份', guestState);
-          appMeta.hadLegacyData = true;
-        }
-
-        // 若曾設定 Firebase config，提示舊使用者可執行一次性雲端匯入或匯出確認
-        if (global.PCW_FIREBASE_CONFIG && global.PCW_FIREBASE_CONFIG.projectId) {
-          const hadFirebaseAuthKey = Object.keys(global.localStorage || {}).some(
-            (k) => k.startsWith('firebase:') || k.startsWith(LEGACY_USER_PREFIX)
-          );
-          if (hadFirebaseAuthKey) {
-            appMeta.hadLegacyData = true;
-          }
         }
 
         // 僅在確認為完全無任何舊版／既有本機紀錄的真正新環境時，才自動注入歡迎資料與範例關聯圖
-        const isBrandNewEnvironment =
-          !hadPriorLsFootprint && !appMeta.hadLegacyData && !hasAnyUserContent(migratedState);
+        const isBrandNewEnvironment = !hadPriorLsFootprint && !hasAnyUserContent(migratedState);
 
         if (isBrandNewEnvironment && PCW.welcome && typeof PCW.welcome.createWelcomeWorkspace === 'function') {
           migratedState = PCW.welcome.createWelcomeWorkspace();
